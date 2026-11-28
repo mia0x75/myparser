@@ -25,6 +25,15 @@ import (
 	"github.com/mia0x75/myparser/opcode"
 )
 
+type createTableParts struct {
+	elements    []ast.Node
+	options     []*ast.TableOption
+	query       ast.QueryNode
+	referTable  *ast.TableName
+	partition   *ast.PartitionOptions
+	onDuplicate ast.OnDuplicateKeyHandlingType
+}
+
 %}
 
 // Union type for semantic values
@@ -2386,74 +2395,75 @@ PartitionNameListOpt:
 CreateTableStmt:
 	create OrReplace TemporaryOpt tableKwd IfNotExists TableName CreateTableBody
 		{
-		stmt := $7.(*ast.CreateTableStmt)
-		stmt.OrReplace = $2.(bool)
-		stmt.Temporary = $3.(bool)
+		stmt := &ast.CreateTableStmt{}
 		stmt.Table = $6.(*ast.TableName)
+		stmt.Temporary = $3.(bool)
 		stmt.IfNotExists = $5.(bool)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| create OrReplace TemporaryOpt tableKwd IfNotExists TableName LikeTableWithOrWithoutParen
-		{
-		stmt := &ast.CreateTableStmt{
-			BaseCreateTableStmt: pkast.BaseCreateTableStmt{
-				Temporary: $3.(bool), Table: $6.(*ast.TableName), IfNotExists: $5.(bool),
-			},
-			OrReplace:  $2.(bool),
-			ReferTable: $7.(*ast.TableName),
+		stmt.OrReplace = $2.(bool)
+		if parts := $7.(*createTableParts); parts != nil {
+			for _, element := range parts.elements {
+				switch element := element.(type) {
+				case *ast.ColumnDef:
+					stmt.Columns = append(stmt.Columns, element)
+				case *ast.Constraint:
+					stmt.Constraints = append(stmt.Constraints, element)
+				case *ast.PeriodDefinition:
+					stmt.Periods = append(stmt.Periods, element)
+				}
+			}
+			stmt.Query = parts.query
+			stmt.ReferTable = parts.referTable
+			stmt.Options = parts.options
+			stmt.Partition = parts.partition
+			stmt.OnDuplicate = parts.onDuplicate
 		}
 		stmt.SetSpan(yyVAL.span)
 		$$ = stmt
 		}
 	;
 
-// Shift '(' before choosing between a column definition and a CTAS query.
+// Shift '(' before choosing a definition, LIKE, or a CTAS query.
 CreateTableBody:
 	CreateTableDefinition CreateTableTail
 		{
-		stmt := $1.(*ast.CreateTableStmt)
-		tail := $2.(*ast.CreateTableStmt)
-		stmt.Options = tail.Options
-		stmt.Partition = tail.Partition
-		stmt.OnDuplicate = tail.OnDuplicate
-		stmt.Query = tail.Query
-		$$ = stmt
+		parts := $2.(*createTableParts)
+		parts.elements = $1.([]ast.Node)
+		$$ = parts
 		}
 	| CreateTableTail
+	| LikeTableWithOrWithoutParen
+		{
+		$$ = &createTableParts{referTable: $1.(*ast.TableName)}
+		}
 	;
 
 CreateTableTail:
 	CreateTableOptionList PartitionOpt DuplicateOpt AsOpt CreateTableSelectOpt
 		{
-		stmt := $5.(*ast.CreateTableStmt)
-		stmt.Options = $1.([]*ast.TableOption)
-		if $2 != nil {
-			stmt.Partition = $2.(*ast.PartitionOptions)
-		}
-		stmt.OnDuplicate = $3.(ast.OnDuplicateKeyHandlingType)
-		$$ = stmt
+		parts := $5.(*createTableParts)
+		parts.options = $1.([]*ast.TableOption)
+		parts.partition, _ = $2.(*ast.PartitionOptions)
+		parts.onDuplicate = $3.(ast.OnDuplicateKeyHandlingType)
+		$$ = parts
 		}
 	| PartitionByOpt DuplicateOpt AsOpt CreateTableSelectOpt
 		{
-		stmt := $4.(*ast.CreateTableStmt)
-		if $1 != nil {
-			stmt.Partition = $1.(*ast.PartitionOptions)
-		}
-		stmt.OnDuplicate = $2.(ast.OnDuplicateKeyHandlingType)
-		$$ = stmt
+		parts := $4.(*createTableParts)
+		parts.partition, _ = $1.(*ast.PartitionOptions)
+		parts.onDuplicate = $2.(ast.OnDuplicateKeyHandlingType)
+		$$ = parts
 		}
 	| ignore AsOpt CreateTableSelectOpt
 		{
-		stmt := $3.(*ast.CreateTableStmt)
-		stmt.OnDuplicate = ast.OnDuplicateKeyHandlingIgnore
-		$$ = stmt
+		parts := $3.(*createTableParts)
+		parts.onDuplicate = ast.OnDuplicateKeyHandlingIgnore
+		$$ = parts
 		}
 	| replaceKwd AsOpt CreateTableSelectOpt
 		{
-		stmt := $3.(*ast.CreateTableStmt)
-		stmt.OnDuplicate = ast.OnDuplicateKeyHandlingReplace
-		$$ = stmt
+		parts := $3.(*createTableParts)
+		parts.onDuplicate = ast.OnDuplicateKeyHandlingReplace
+		$$ = parts
 		}
 	| as CreateTableSelectOpt
 		{
@@ -2528,15 +2538,15 @@ TableElementList:
 	TableElement
 		{
 		if $1 != nil {
-			$$ = []interface{}{$1.(interface{})}
+			$$ = []ast.Node{$1.(ast.Node)}
 		} else {
-			$$ = []interface{}{}
+			$$ = []ast.Node(nil)
 		}
 		}
 	| TableElementList ',' TableElement
 		{
 		if $3 != nil {
-			$$ = append($1.([]interface{}), $3)
+			$$ = append($1.([]ast.Node), $3.(ast.Node))
 		} else {
 			$$ = $1
 		}
@@ -2546,24 +2556,7 @@ TableElementList:
 CreateTableDefinition:
 	'(' TableElementList ')'
 		{
-		tes := $2.([]interface{})
-		var columnDefs []pkast.ColumnDefNode
-		var constraints []pkast.ConstraintNode
-		var periods []*ast.PeriodDefinition
-		for _, te := range tes {
-			switch te := te.(type) {
-			case *ast.ColumnDef:
-				columnDefs = append(columnDefs, te)
-			case *ast.Constraint:
-				constraints = append(constraints, te)
-			case *ast.PeriodDefinition:
-				periods = append(periods, te)
-			}
-		}
-		$$ = &ast.CreateTableStmt{
-			BaseCreateTableStmt: pkast.BaseCreateTableStmt{Columns: columnDefs, Constraints: constraints},
-			Periods:             periods,
-		}
+		$$ = $2
 		}
 	;
 
@@ -16017,23 +16010,23 @@ AsOpt:
 CreateTableSelectOpt:
 	/* EMPTY */
 		{
-		$$ = &ast.CreateTableStmt{}
+		$$ = &createTableParts{}
 		}
 	| SelectStmt
 		{
-		$$ = &ast.CreateTableStmt{BaseCreateTableStmt: pkast.BaseCreateTableStmt{Query: $1.(*ast.SelectStmt)}}
+		$$ = &createTableParts{query: $1.(*ast.SelectStmt)}
 		}
 	| SetOprStmt
 		{
-		$$ = &ast.CreateTableStmt{BaseCreateTableStmt: pkast.BaseCreateTableStmt{Query: $1.(*ast.SetOprStmt)}}
+		$$ = &createTableParts{query: $1.(*ast.SetOprStmt)}
 		}
 	| WithSelectStmt
 		{
-		$$ = &ast.CreateTableStmt{BaseCreateTableStmt: pkast.BaseCreateTableStmt{Query: $1.(ast.QueryNode)}}
+		$$ = &createTableParts{query: $1.(ast.QueryNode)}
 		}
 	| SubSelect %prec createTableSelect
 		{
-		$$ = &ast.CreateTableStmt{BaseCreateTableStmt: pkast.BaseCreateTableStmt{Query: setOprQueryFromSubSelect($1.(*ast.SubqueryExpr))}}
+		$$ = &createTableParts{query: setOprQueryFromSubSelect($1.(*ast.SubqueryExpr))}
 		}
 	;
 
