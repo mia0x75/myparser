@@ -177,7 +177,7 @@ golangci-lint v2.15.0. Initial runs need access to the Go module proxy.
 | Path | Purpose |
 | --- | --- |
 | `parser/grammar.y` / `parser/parser_generated.go` | Grammar and generated LALR parser |
-| `parser/` | SQL parser, scanner, dialect checks, and parser tests |
+| `parser/` | SQL parser, scanner, and dialect checks; tests and benchmarks live in `tests/` |
 | `ast/` | AST nodes, visitors, and SQL restoration |
 | `parser/dialect.go` | Dialect checks and strict parsing APIs |
 | `types/` | Legacy data types and value conversion |

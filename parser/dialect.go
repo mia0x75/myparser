@@ -14,28 +14,6 @@ import (
 	"github.com/mia0x75/myparser/mysql"
 )
 
-// tableNameBareName returns the decoded name of the last TableName part.
-// Empty and nil-safe: returns "" when no valid part exists.
-func tableNameBareName(table *ast.TableName) string {
-	if table == nil {
-		return ""
-	}
-	parts := table.Name.Parts
-	if len(parts) == 0 {
-		return ""
-	}
-	return parts[len(parts)-1].Name
-}
-
-// tableNameSchema returns the decoded name of the first TableName part.
-// Empty and nil-safe: returns "" when fewer than two valid parts exist.
-func tableNameSchema(table *ast.TableName) string {
-	if table == nil || len(table.Name.Parts) < 2 {
-		return ""
-	}
-	return table.Name.Parts[0].Name
-}
-
 // tableNameStartOffset returns the byte offset of the first TableName part.
 // Returns -1 when no valid span is available.
 func tableNameStartOffset(table *ast.TableName) int {

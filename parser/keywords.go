@@ -746,11 +746,3 @@ var windowFunctionTokens = map[string]int{
 	"ROW_NUMBER":   rowNumberKeyword,
 	"WINDOW":       windowKeyword,
 }
-
-// keywordAliases share the token of their canonical spelling.
-var keywordAliases = map[string]string{
-	"SCHEMA":  "DATABASE",
-	"SCHEMAS": "DATABASES",
-	"DEC":     "DECIMAL",
-	"SUBSTR":  "SUBSTRING",
-}

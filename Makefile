@@ -1,4 +1,4 @@
-.PHONY: all build generate parser generate-check fmt test race vet lint verify clean help
+.PHONY: all build generate parser generate-check fmt test coverage race vet lint verify clean help
 .DEFAULT_GOAL := help
 
 GOYACC ?= go run golang.org/x/tools/cmd/goyacc@v0.52.0
@@ -11,6 +11,9 @@ build: ## Build all packages
 
 test: ## Run unit tests
 	go test ./...
+
+coverage: ## Measure parser coverage through the external tests package
+	go test -count=1 -coverpkg=./parser ./tests
 
 race: ## Run tests with race detection and randomized order
 	go test -race -shuffle=on ./...
