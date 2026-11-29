@@ -7,37 +7,12 @@ import (
 	"strings"
 
 	pkast "github.com/mia0x75/parserkit/ast"
-	"github.com/mia0x75/parserkit/lex"
 	"github.com/mia0x75/parserkit/loc"
 
 	"github.com/mia0x75/myparser/ast"
 	"github.com/mia0x75/myparser/opcode"
 	"github.com/mia0x75/myparser/types"
 )
-
-func newReplicationOption(name lex.Ident, value ast.ExprNode) *ast.ReplicationOption {
-	return &ast.ReplicationOption{
-		Name: name,
-		Expr: value,
-	}
-}
-
-func newReplicaControlStmt(start, replica, all bool, suffix *ast.ReplicaSuffix) *ast.ReplicaControlStmt {
-	return &ast.ReplicaControlStmt{
-		Start:              start,
-		Replica:            replica,
-		All:                all,
-		Threads:            suffix.Threads,
-		UntilOptions:       suffix.UntilOptions,
-		UntilAfterGaps:     suffix.UntilAfterGaps,
-		ConnectionOptions:  suffix.ConnectionOptions,
-		ConnectionName:     suffix.ConnectionName,
-		HasConnectionName:  suffix.HasConnectionName,
-		Channel:            suffix.Channel,
-		HasChannel:         suffix.HasChannel,
-		ChannelBeforeUntil: suffix.ChannelBeforeUntil,
-	}
-}
 
 type replicationDialect uint8
 

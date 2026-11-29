@@ -45,20 +45,6 @@ func syntaxName(parts ...lex.Ident) ast.QualifiedName {
 	return name
 }
 
-func syntaxTableName(name ast.QualifiedName) *ast.TableName {
-	table := &ast.TableName{BaseTableRef: pkast.BaseTableRef{Name: name}}
-	table.SetSpan(name.Span)
-	return table
-}
-
-func syntaxTableSource(source ast.ResultSetNode, span loc.Span) *ast.TableSource {
-	table := &ast.TableSource{BaseTableSource: pkast.BaseTableSource{
-		Source: source, Alias: lex.Ident{Span: loc.InvalidSpan()},
-	}}
-	table.SetSpan(span)
-	return table
-}
-
 func columnRef(name ast.QualifiedName, span loc.Span) *ast.ColumnRef {
 	ref := &ast.ColumnRef{BaseColumnRef: pkast.BaseColumnRef{Name: name}}
 	ref.SetSpan(span)
@@ -66,21 +52,3 @@ func columnRef(name ast.QualifiedName, span loc.Span) *ast.ColumnRef {
 }
 
 func namePointer(name ast.QualifiedName) *ast.QualifiedName { return &name }
-
-func syntaxColumnDef(name ast.QualifiedName, typ pkast.TypeNode, options []*ast.ColumnOption, span loc.Span) *ast.ColumnDef {
-	column := &ast.ColumnDef{BaseColumnDef: pkast.BaseColumnDef{Name: name, Type: typ}, Options: options}
-	column.SetSpan(span)
-	return column
-}
-
-func syntaxSelectItem(expr ast.ExprNode, alias lex.Ident, span loc.Span) *ast.SelectItem {
-	item := &ast.SelectItem{Expr: expr, Alias: alias}
-	item.SetSpan(span)
-	return item
-}
-
-func syntaxWildcard(qualifier ast.QualifiedName, span loc.Span) *ast.WildcardExpr {
-	wildcard := &ast.WildcardExpr{Qualifier: qualifier}
-	wildcard.SetSpan(span)
-	return wildcard
-}

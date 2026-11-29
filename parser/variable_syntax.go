@@ -30,18 +30,6 @@ func syntaxVariableTarget(l yyLexer, name string, span loc.Span, kind ast.Variab
 	return target
 }
 
-func syntaxQualifiedVariableTarget(l yyLexer, left, right string, span, rightSpan loc.Span, kind ast.VariableTargetKind) *ast.VariableTarget {
-	target := &ast.VariableTarget{
-		Name: syntaxName(
-			syntaxIdent(l, left, loc.Span{Start: span.Start, End: rightSpan.Start - 1}),
-			syntaxIdent(l, right, rightSpan),
-		),
-		Kind: kind,
-	}
-	target.SetSpan(span)
-	return target
-}
-
 func syntaxAtVariableTarget(l yyLexer, raw string, span loc.Span) *ast.VariableTarget {
 	name := strings.TrimPrefix(raw, "@")
 	nameSpan := span

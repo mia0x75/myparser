@@ -4,13 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	goatomic "sync/atomic"
 	"unicode"
-
-	pkast "github.com/mia0x75/parserkit/ast"
-	"github.com/mia0x75/parserkit/loc"
 
 	"github.com/mia0x75/myparser/errors"
 
@@ -300,16 +296,6 @@ func yyAppendErr(l yyLexer, err error) {
 	l.(*Scanner).AppendError(err)
 }
 
-// explainIntoStmt builds the INTO clause of MySQL's EXPLAIN ... INTO @var.
-func explainIntoStmt(target *ast.VariableTarget, span loc.Span) *ast.SelectIntoStatement {
-	stmt := &ast.SelectIntoStatement{
-		Tp:      ast.SelectIntoVarList,
-		Targets: []*ast.VariableTarget{target},
-	}
-	stmt.SetSpan(span)
-	return stmt
-}
-
 // reservedRoleNames are the MySQL keywords and labels that must be quoted when
 // they are used as role names.
 var reservedRoleNames = map[string]struct{}{
@@ -357,22 +343,6 @@ func validateQueryBoundaries(stmt ast.StmtNode) error {
 	v := &queryBoundaryValidator{}
 	stmt.Accept(v)
 	return v.err
-}
-
-func newKillStmt(query bool, expr ast.ExprNode) *ast.KillStmt {
-	stmt := &ast.KillStmt{Query: query, Expr: expr}
-	if literal, ok := expr.(*ast.LiteralExpr); ok && literal.Kind == pkast.LiteralBoolean {
-		if literal.Value == "true" {
-			stmt.ConnectionID = 1
-		}
-		stmt.Expr = nil
-	}
-	if literal, ok := expr.(*ast.LiteralExpr); ok && literal.Kind == pkast.LiteralInteger {
-		if id, err := strconv.ParseUint(literal.Value, 10, 64); err == nil {
-			stmt.ConnectionID, stmt.Expr = id, nil
-		}
-	}
-	return stmt
 }
 
 type queryBoundaryValidator struct {

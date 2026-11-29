@@ -192,9 +192,3 @@ func setOprQueryFromSubSelect(sub *ast.SubqueryExpr) ast.QueryNode {
 	group.SetSpan(sub.Span())
 	return group
 }
-
-func newSubqueryExpr(query ast.QueryNode, span loc.Span) *ast.SubqueryExpr {
-	sub := &ast.SubqueryExpr{Query: query}
-	sub.SetSpan(span)
-	return sub
-}
