@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/mia0x75/parserkit/loc"
+
 	"github.com/mia0x75/myparser/parser"
 )
 
@@ -31,6 +33,9 @@ func TestParseResultNotOverwrittenByNextCall(t *testing.T) {
 	if got := second[0].Text(); got != "SELECT 2" {
 		t.Fatalf("second result = %q, want %q", got, "SELECT 2")
 	}
+	if got, want := first[0].Span(), (loc.Span{Start: 0, End: 8}); got != want {
+		t.Fatalf("first result span = %v, want %v", got, want)
+	}
 }
 
 func TestParserConcurrentUse(t *testing.T) {
@@ -55,6 +60,9 @@ func TestParserConcurrentUse(t *testing.T) {
 				if got := stmts[0].Text(); got != sql {
 					t.Errorf("parse %q: got statement %q", sql, got)
 					return
+				}
+				if got, want := stmts[0].Span(), (loc.Span{Start: 0, End: loc.ByteOffset(len(sql))}); got != want {
+					t.Errorf("parse %q: span = %v, want %v", sql, got, want)
 				}
 			}
 		}(worker)
