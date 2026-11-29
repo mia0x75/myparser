@@ -111,11 +111,11 @@ func (s *optimizerHintScanner) scan() (tok int, pos Pos, lit string, span loc.Sp
 	switch tok {
 	case 0:
 		if !s.end {
-			tok = hintEnd
+			tok = hintEndToken
 			s.end = true
 			span = loc.Span{Start: loc.ByteOffset(len(s.r.s)), End: loc.ByteOffset(len(s.r.s) + 2)}
 		}
-	case invalid:
+	case invalidToken:
 		// an optimizer hint is allowed to contain invalid characters, the
 		// remaining hints are just ignored.
 		// force advance the lexer even when encountering an invalid character
@@ -276,11 +276,11 @@ func (s *Scanner) lex(v *yySymType) int {
 		s.stmtStart = false
 	}
 	v.offset = pos.Offset
-	v.ident = lit
-	if tok == identifier {
+	v.text = lit
+	if tok == identifierToken {
 		tok = handleIdent(v)
 	}
-	if tok == identifier {
+	if tok == identifierToken {
 		end := s.r.p.Offset
 		if tok1 := s.isTokenIdentifier(lit, pos.Offset); tok1 != 0 {
 			tok = tok1
@@ -291,17 +291,17 @@ func (s *Scanner) lex(v *yySymType) int {
 	}
 	v.span = s.lastScanSpan
 	if s.sqlMode.HasANSIQuotesMode() &&
-		tok == stringLit &&
+		tok == stringLiteralToken &&
 		s.r.s[v.offset] == '"' {
-		tok = identifier
+		tok = identifierToken
 	}
 
-	if tok == pipes && !(s.sqlMode.HasPipesAsConcatMode()) {
-		return pipesAsOr
+	if tok == concatenationToken && !(s.sqlMode.HasPipesAsConcatMode()) {
+		return logicalOrToken
 	}
 
-	if tok == not && s.sqlMode.HasHighNotPrecedenceMode() {
-		return not2
+	if tok == notKeyword && s.sqlMode.HasHighNotPrecedenceMode() {
+		return highPrecedenceNotToken
 	}
 
 	if tok == int(';') || tok == 0 {
@@ -310,34 +310,34 @@ func (s *Scanner) lex(v *yySymType) int {
 	}
 	if s.replicationNumbers {
 		switch tok {
-		case masterHeartbeatPeriod, sourceHeartbeatPeriod:
+		case masterHeartbeatPeriodKeyword, sourceHeartbeatPeriodKeyword:
 			s.replicationHeartbeat = true
 		case int(','):
 			s.replicationHeartbeat = false
 		}
-		if !s.replicationHeartbeat && (tok == intLit || tok == decLit || tok == floatLit) {
+		if !s.replicationHeartbeat && (tok == integerLiteralToken || tok == decimalLiteralToken || tok == floatLiteralToken) {
 			return replicationUnsignedToken(v, tok, lit)
 		}
 	}
 
 	switch tok {
-	case intLit:
+	case integerLiteralToken:
 		return toInt(s, v, lit)
-	case floatLit:
+	case floatLiteralToken:
 		return toFloat(s, v, lit)
-	case decLit:
+	case decimalLiteralToken:
 		return toDecimal(s, v, lit)
-	case hexLit:
+	case hexLiteralToken:
 		return toHex(s, v, lit)
-	case bitLit:
+	case bitLiteralToken:
 		return toBit(s, v, lit)
-	case singleAtIdentifier, doubleAtIdentifier, cast, extract:
-		v.item = lit
+	case singleAtIdentifierToken, doubleAtIdentifierToken, castKeyword, extractKeyword:
+		v.value = lit
 		return tok
-	case null:
-		v.item = nil
+	case nullKeyword:
+		v.value = nil
 	case quotedIdentifier:
-		tok = identifier
+		tok = identifierToken
 	}
 	if tok == unicode.ReplacementChar && s.r.eof() {
 		return 0
@@ -460,7 +460,7 @@ func startWithXx(s *Scanner) (tok int, pos Pos, lit string) {
 		s.scanHex()
 		if s.r.peek() == '\'' {
 			s.r.inc()
-			tok, lit = hexLit, s.r.data(&pos)
+			tok, lit = hexLiteralToken, s.r.data(&pos)
 		} else {
 			s.appendUnterminated(pos)
 			tok = unicode.ReplacementChar
@@ -468,7 +468,7 @@ func startWithXx(s *Scanner) (tok int, pos Pos, lit string) {
 		return
 	}
 	s.incIdentChars()
-	tok, lit = identifier, s.r.data(&pos)
+	tok, lit = identifierToken, s.r.data(&pos)
 	return
 }
 
@@ -479,7 +479,7 @@ func startWithNn(s *Scanner) (tok int, pos Pos, lit string) {
 	// and https://dev.mysql.com/doc/refman/5.7/en/charset-national.html
 	if lit == "N" || lit == "n" {
 		if s.r.peek() == '\'' {
-			tok = underscoreCS
+			tok = charsetIntroducerToken
 			lit = "utf8"
 		}
 	}
@@ -494,7 +494,7 @@ func startWithBb(s *Scanner) (tok int, pos Pos, lit string) {
 		s.scanBit()
 		if s.r.peek() == '\'' {
 			s.r.inc()
-			tok, lit = bitLit, s.r.data(&pos)
+			tok, lit = bitLiteralToken, s.r.data(&pos)
 		} else {
 			s.appendUnterminated(pos)
 			tok = unicode.ReplacementChar
@@ -502,7 +502,7 @@ func startWithBb(s *Scanner) (tok int, pos Pos, lit string) {
 		return
 	}
 	s.incIdentChars()
-	tok, lit = identifier, s.r.data(&pos)
+	tok, lit = identifierToken, s.r.data(&pos)
 	return
 }
 
@@ -525,12 +525,12 @@ func startWithDash(s *Scanner) (tok int, pos Pos, lit string) {
 		}
 	}
 	if strings.HasPrefix(s.r.s[pos.Offset:], "->>") {
-		tok = juss
+		tok = jsonUnquoteExtractToken
 		s.r.incN(3)
 		return
 	}
 	if strings.HasPrefix(s.r.s[pos.Offset:], "->") {
-		tok = jss
+		tok = jsonExtractToken
 		s.r.incN(2)
 		return
 	}
@@ -568,7 +568,7 @@ func startWithSlash(s *Scanner) (tok int, pos Pos, lit string) {
 				// Only ordinary or skipped comments may nest inside executed SQL.
 				if comments[len(comments)-1] && innerExecutes {
 					s.errs = append(s.errs, ParseErrorWith(s.r.s[s.r.p.Offset-1:], s.r.p.Line))
-					tok = invalid
+					tok = invalidToken
 					return
 				}
 				comments = append(comments, comments[len(comments)-1] && innerExecutes)
@@ -595,7 +595,7 @@ func startWithSlash(s *Scanner) (tok int, pos Pos, lit string) {
 		if strings.HasPrefix(comment, "/*+") {
 			if s.parser != nil {
 				switch s.parser.lexer.lastTok {
-				case selectKwd, insertKwd, replaceKwd, updateKwd, deleteKwd:
+				case selectKeyword, insertKeyword, replaceKeyword, updateKeyword, deleteKeyword:
 				default:
 					return s.scan()
 				}
@@ -612,7 +612,7 @@ func startWithSlash(s *Scanner) (tok int, pos Pos, lit string) {
 				},
 			}
 
-			tok = hintBegin
+			tok = hintBeginToken
 			s.lastScanSpan = loc.Span{Start: loc.ByteOffset(pos.Offset), End: loc.ByteOffset(pos.Offset + begin)}
 			return
 		}
@@ -694,15 +694,15 @@ func startWithAt(s *Scanner) (tok int, pos Pos, lit string) {
 		}
 		tok, lit = scanIdentifierOrString(s)
 		switch tok {
-		case stringLit, quotedIdentifier:
-			tok, lit = doubleAtIdentifier, "@@"+prefix+lit
-		case identifier:
-			tok, lit = doubleAtIdentifier, s.r.data(&pos)
+		case stringLiteralToken, quotedIdentifier:
+			tok, lit = doubleAtIdentifierToken, "@@"+prefix+lit
+		case identifierToken:
+			tok, lit = doubleAtIdentifierToken, s.r.data(&pos)
 		}
 	case unicode.ReplacementChar:
 		break
 	default:
-		tok = singleAtIdentifier
+		tok = singleAtIdentifierToken
 	}
 
 	return
@@ -712,7 +712,7 @@ func scanIdentifier(s *Scanner) (int, Pos, string) {
 	pos := s.r.pos()
 	s.r.inc()
 	s.incIdentChars()
-	return identifier, pos, s.r.data(&pos)
+	return identifierToken, pos, s.r.data(&pos)
 }
 
 // atDelimiter reports whether the input at the current position starts with
@@ -754,7 +754,7 @@ func scanIdentifierOrString(s *Scanner) (tok int, lit string) {
 		if isUserVarChar(ch1) {
 			pos := s.r.pos()
 			s.r.incAsLongAs(isUserVarChar)
-			tok, lit = identifier, s.r.data(&pos)
+			tok, lit = identifierToken, s.r.data(&pos)
 		} else {
 			tok = int(ch1)
 		}
@@ -763,7 +763,7 @@ func scanIdentifierOrString(s *Scanner) (tok int, lit string) {
 }
 
 var (
-	quotedIdentifier = -identifier
+	quotedIdentifier = -identifierToken
 )
 
 func scanQuotedIdent(s *Scanner) (tok int, pos Pos, lit string) {
@@ -841,7 +841,7 @@ func (s *Scanner) doubleQuotedIdentifier(ending rune) bool {
 }
 
 func (s *Scanner) scanString() (tok int, pos Pos, lit string) {
-	tok, pos = stringLit, s.r.pos()
+	tok, pos = stringLiteralToken, s.r.pos()
 	mb := lazyBuf{false, &s.r, &s.buf, &pos}
 	ending := s.r.readByte()
 	ch0 := s.r.peek()
@@ -908,10 +908,10 @@ func handleEscape(s *Scanner) rune {
 
 func startWithNumber(s *Scanner) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
-	tok = intLit
+	tok = integerLiteralToken
 	ch0 := s.r.readByte()
 	if ch0 == '0' {
-		tok = intLit
+		tok = integerLiteralToken
 		ch1 := s.r.peek()
 		switch {
 		case ch1 >= '0' && ch1 <= '7':
@@ -925,9 +925,9 @@ func startWithNumber(s *Scanner) (tok int, pos Pos, lit string) {
 			// 0x, 0x7fz3 are identifier
 			if p1 == p2 || isDigit(s.r.peek()) {
 				s.incIdentChars()
-				return identifier, pos, s.r.data(&pos)
+				return identifierToken, pos, s.r.data(&pos)
 			}
-			tok = hexLit
+			tok = hexLiteralToken
 		case ch1 == 'b':
 			s.r.inc()
 			p1 := s.r.pos()
@@ -936,14 +936,14 @@ func startWithNumber(s *Scanner) (tok int, pos Pos, lit string) {
 			// 0b, 0b123, 0b1ab are identifier
 			if p1 == p2 || isDigit(s.r.peek()) {
 				s.incIdentChars()
-				return identifier, pos, s.r.data(&pos)
+				return identifierToken, pos, s.r.data(&pos)
 			}
-			tok = bitLit
+			tok = bitLiteralToken
 		case ch1 == '.' && !strings.HasPrefix(s.r.s[s.r.p.Offset:], ".."):
 			return s.scanFloat(&pos)
 		case ch1 == 'B':
 			s.incIdentChars()
-			return identifier, pos, s.r.data(&pos)
+			return identifierToken, pos, s.r.data(&pos)
 		}
 	}
 
@@ -960,7 +960,7 @@ func startWithNumber(s *Scanner) (tok int, pos Pos, lit string) {
 	// Identifiers may begin with a digit but unless quoted may not consist solely of digits.
 	if !s.r.eof() && isIdentChar(ch0) && !s.atDelimiter() {
 		s.incIdentChars()
-		return identifier, pos, s.r.data(&pos)
+		return identifierToken, pos, s.r.data(&pos)
 	}
 	lit = s.r.data(&pos)
 	return
@@ -970,7 +970,7 @@ func startWithDot(s *Scanner) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	if strings.HasPrefix(s.r.s[pos.Offset:], "..") {
 		s.r.incN(2)
-		return rangeDots, pos, ".."
+		return rangeDotsToken, pos, ".."
 	}
 	s.r.inc()
 	save := s.r.pos()
@@ -1022,16 +1022,16 @@ func (s *Scanner) scanFloat(beg *Pos) (tok int, pos Pos, lit string) {
 		if ch0 == '-' || ch0 == '+' || isDigit(ch0) {
 			s.r.inc()
 			s.scanDigits()
-			tok = floatLit
+			tok = floatLiteralToken
 		} else {
 			// D1 . D2 e XX when XX is not D3, parse the result to an identifier.
 			// 9e9e = 9e9(float) + e(identifier)
 			// 9est = 9est(identifier)
 			s.incIdentChars()
-			tok = identifier
+			tok = identifierToken
 		}
 	} else {
-		tok = decLit
+		tok = decimalLiteralToken
 	}
 	pos, lit = *beg, s.r.data(beg)
 	return

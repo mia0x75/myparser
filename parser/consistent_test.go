@@ -5,7 +5,6 @@ import (
 
 	"os"
 	"path"
-	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -25,36 +24,29 @@ func TestKeywordConsistent(t *testing.T) {
 	}
 	content := string(data)
 
-	reservedKeywordStartMarker := "\t/* The following tokens belong to ReservedKeyword. */"
-	unreservedKeywordStartMarker := "\t/* The following tokens belong to UnReservedKeyword. */"
-	notKeywordTokenStartMarker := "\t/* The following tokens belong to NotKeywordToken. */"
-	identTokenEndMarker := "%token <item>"
-
-	reservedKeywords := extractTokenNames(content, reservedKeywordStartMarker, unreservedKeywordStartMarker)
-
-	unreservedKeywords := extractTokenNames(content, unreservedKeywordStartMarker, notKeywordTokenStartMarker)
-	notKeywordTokens := extractTokenNames(content, notKeywordTokenStartMarker, identTokenEndMarker)
-	for k, v := range aliases {
+	keywords := extractTokenNames(content, "// Keyword tokens", "// Internal tokens")
+	for k, v := range keywordAliases {
 		if k == v {
 			t.Fatalf("expected true")
 		}
-		if tokenMap[k] != tokenMap[v] {
-			t.Fatalf("got %#v, want %#v", tokenMap[k], tokenMap[v])
+		if keywordTokens[k] != keywordTokens[v] {
+			t.Fatalf("got %#v, want %#v", keywordTokens[k], keywordTokens[v])
 		}
 	}
-	keywordCount := len(reservedKeywords) + len(unreservedKeywords) + len(notKeywordTokens)
-	if len(tokenMap)-len(aliases) != keywordCount-len(windowFuncTokenMap) {
-		t.Fatalf("got %#v, want %#v", len(tokenMap)-len(aliases), keywordCount-len(windowFuncTokenMap))
+	keywordCount := len(keywords)
+	if len(keywordTokens)-len(keywordAliases) != keywordCount-len(windowFunctionTokens) {
+		t.Fatalf("got %#v, want %#v", len(keywordTokens)-len(keywordAliases), keywordCount-len(windowFunctionTokens))
 	}
 
-	unreservedCollectionDef := extractIdentifiersFromCollectionDef(content, "\nUnReservedKeyword:")
-	if !reflect.DeepEqual(unreservedKeywords, unreservedCollectionDef) {
-		t.Fatalf("got %#v, want %#v", unreservedKeywords, unreservedCollectionDef)
-	}
-
-	notKeywordTokensCollectionDef := extractIdentifiersFromCollectionDef(content, "\nNotKeywordToken:")
-	if !reflect.DeepEqual(notKeywordTokens, notKeywordTokensCollectionDef) {
-		t.Fatalf("got %#v, want %#v", notKeywordTokens, notKeywordTokensCollectionDef)
+	classified := make(map[string]bool)
+	for _, marker := range []string{"\nUnReservedKeyword:", "\nNotKeywordToken:"} {
+		for _, name := range extractIdentifiersFromCollectionDef(content, marker) {
+			position := sort.SearchStrings(keywords, name)
+			if position == len(keywords) || keywords[position] != name || classified[name] {
+				t.Fatalf("keyword %q is undeclared or has duplicate categories", name)
+			}
+			classified[name] = true
+		}
 	}
 }
 

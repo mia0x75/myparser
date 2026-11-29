@@ -182,7 +182,7 @@ type dialectFunctionCandidate struct {
 }
 
 func (t dialectSourceToken) isWord(word string) bool {
-	return t.kind == identifier && strings.EqualFold(t.text, word)
+	return t.kind == identifierToken && strings.EqualFold(t.text, word)
 }
 
 func (t dialectSourceToken) isRaw(raw string) bool {
@@ -310,7 +310,7 @@ func (v *DialectCompatibilityVisitor) Enter(n ast.Node) (ast.Node, bool) {
 		}
 	case *ast.FrameBound:
 		if v.Target == DialectMySQL && !x.Unit.Present() {
-			if token, ok := v.tokenAtOffset(x.ExprOffset); ok && token.kind == stringLit {
+			if token, ok := v.tokenAtOffset(x.ExprOffset); ok && token.kind == stringLiteralToken {
 				v.addIssue(token, IssueMySQLWindowStringOffset, "string window frame offsets are MariaDB-only")
 			}
 		}
@@ -866,7 +866,7 @@ func (v *DialectCompatibilityVisitor) analyzeSource() {
 			}
 			if strings.EqualFold(token.raw, "_filename") && i+1 < len(v.tokens) {
 				switch v.tokens[i+1].kind {
-				case stringLit, hexLit, bitLit:
+				case stringLiteralToken, hexLiteralToken, bitLiteralToken:
 					v.addIssue(token, IssueMySQLFilenameCharset, "the filename character set introducer is MariaDB-only")
 				}
 			}
@@ -886,7 +886,7 @@ func tokenizeDialectSourceForTarget(source string, mode mysql.SQLMode, target Di
 	tokens := make([]dialectSourceToken, 0, 32)
 	for {
 		kind, pos, text := scanner.scan()
-		if kind == 0 || kind == invalid {
+		if kind == 0 || kind == invalidToken {
 			break
 		}
 		if kind == int(';') {
@@ -1053,7 +1053,7 @@ func findMySQLRecursiveCteTailIssues(tokens []dialectSourceToken) []dialectSourc
 }
 
 func isMySQLNumericIdentifier(token dialectSourceToken) bool {
-	if token.kind != identifier || token.raw == "" || !isASCIIDigit(token.raw[0]) {
+	if token.kind != identifierToken || token.raw == "" || !isASCIIDigit(token.raw[0]) {
 		return false
 	}
 	i := 0
@@ -1123,7 +1123,7 @@ func findFunctionCandidates(tokens []dialectSourceToken, name string) []dialectF
 		if !strings.EqualFold(tokens[i].text, name) || !tokens[i+1].isRaw("(") {
 			continue
 		}
-		builtin := tokens[i].kind == identifier && (i == 0 || !tokens[i-1].isRaw("."))
+		builtin := tokens[i].kind == identifierToken && (i == 0 || !tokens[i-1].isRaw("."))
 		candidates = append(candidates, dialectFunctionCandidate{token: tokens[i], builtin: builtin, index: i})
 	}
 	return candidates
@@ -1149,7 +1149,7 @@ func findMariaDBTypeModifierIssues(tokens []dialectSourceToken, parens []int) []
 		modifierCount := 0
 		for ; j < len(tokens); j++ {
 			modifier := strings.ToLower(tokens[j].text)
-			if tokens[j].kind != identifier || (modifier != "signed" && modifier != "unsigned" && modifier != "zerofill") {
+			if tokens[j].kind != identifierToken || (modifier != "signed" && modifier != "unsigned" && modifier != "zerofill") {
 				break
 			}
 			modifierCount++
@@ -1171,7 +1171,7 @@ func findMariaDBTypeModifierIssues(tokens []dialectSourceToken, parens []int) []
 }
 
 func isNumericType(token dialectSourceToken) bool {
-	if token.kind != identifier {
+	if token.kind != identifierToken {
 		return false
 	}
 	switch strings.ToLower(token.text) {
@@ -1242,7 +1242,7 @@ func findMySQLSetIssues(tokens []dialectSourceToken) []dialectSourceFinding {
 		for end < len(tokens) && !tokens[end].isRaw(";") {
 			end++
 		}
-		if i+2 < end && tokens[i+1].kind == identifier && (tokens[i+2].isRaw("=") || tokens[i+2].isRaw(":=")) {
+		if i+2 < end && tokens[i+1].kind == identifierToken && (tokens[i+2].isRaw("=") || tokens[i+2].isRaw(":=")) {
 			switch strings.ToLower(tokens[i+1].text) {
 			case "global", "local", "session", "persist", "persist_only":
 				findings = append(findings, dialectSourceFinding{
@@ -1252,7 +1252,7 @@ func findMySQLSetIssues(tokens []dialectSourceToken) []dialectSourceFinding {
 			}
 		}
 		for j := i + 1; j+3 < end; j++ {
-			if tokens[j].isRaw("=") && tokens[j+1].isRaw(".") && tokens[j+2].kind == identifier && tokens[j+3].isRaw(".") {
+			if tokens[j].isRaw("=") && tokens[j+1].isRaw(".") && tokens[j+2].kind == identifierToken && tokens[j+3].isRaw(".") {
 				findings = append(findings, dialectSourceFinding{
 					token: tokens[j+1], code: IssueMySQLLeadingDotSetValue,
 					message: "MySQL does not accept a SET value beginning with a qualified-name dot",

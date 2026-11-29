@@ -142,11 +142,11 @@ func toInt(l *Scanner, lval *yySymType, str string) int {
 
 	switch {
 	case n <= math.MaxInt64:
-		lval.item = int64(n)
+		lval.value = int64(n)
 	default:
-		lval.item = n
+		lval.value = n
 	}
-	return intLit
+	return integerLiteralToken
 }
 
 func toDecimal(l *Scanner, lval *yySymType, str string) int {
@@ -159,8 +159,8 @@ func toDecimal(l *Scanner, lval *yySymType, str string) int {
 			return int(unicode.ReplacementChar)
 		}
 	}
-	lval.item = dec
-	return decLit
+	lval.value = dec
+	return decimalLiteralToken
 }
 
 func toFloat(l *Scanner, lval *yySymType, str string) int {
@@ -170,8 +170,8 @@ func toFloat(l *Scanner, lval *yySymType, str string) int {
 		return int(unicode.ReplacementChar)
 	}
 
-	lval.item = n
-	return floatLit
+	lval.value = n
+	return floatLiteralToken
 }
 
 // See https://dev.mysql.com/doc/refman/5.7/en/hexadecimal-literals.html
@@ -181,8 +181,8 @@ func toHex(l *Scanner, lval *yySymType, str string) int {
 		l.AppendError(l.Errorf("hex literal: %v", err))
 		return int(unicode.ReplacementChar)
 	}
-	lval.item = h
-	return hexLit
+	lval.value = h
+	return hexLiteralToken
 }
 
 // See https://dev.mysql.com/doc/refman/5.7/en/bit-type.html
@@ -192,8 +192,8 @@ func toBit(l *Scanner, lval *yySymType, str string) int {
 		l.AppendError(l.Errorf("bit literal: %v", err))
 		return int(unicode.ReplacementChar)
 	}
-	lval.item = b
-	return bitLit
+	lval.value = b
+	return bitLiteralToken
 }
 
 func getUint64FromNUM(num interface{}) uint64 {

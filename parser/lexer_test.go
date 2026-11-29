@@ -13,7 +13,7 @@ import (
 )
 
 func TestTokenID(t *testing.T) {
-	for str, tok := range tokenMap {
+	for str, tok := range keywordTokens {
 		l := NewScanner(str)
 		var v yySymType
 		tok1 := l.Lex(&v)
@@ -68,10 +68,10 @@ type testCaseItem struct {
 
 func TestSingleCharOther(t *testing.T) {
 	table := []testCaseItem{
-		{"AT", at},
-		{"?", paramMarker},
-		{"PLACEHOLDER", identifier},
-		{"=", eq},
+		{"AT", atKeyword},
+		{"?", parameterToken},
+		{"PLACEHOLDER", identifierToken},
+		{"=", equalToken},
 		{".", int('.')},
 	}
 	runTest(t, table)
@@ -79,25 +79,25 @@ func TestSingleCharOther(t *testing.T) {
 
 func TestAtLeadingIdentifier(t *testing.T) {
 	table := []testCaseItem{
-		{"@", singleAtIdentifier},
-		{"@''", singleAtIdentifier},
-		{"@1", singleAtIdentifier},
-		{"@.1_", singleAtIdentifier},
-		{"@-1.", singleAtIdentifier},
-		{"@~", singleAtIdentifier},
-		{"@$", singleAtIdentifier},
-		{"@a_3cbbc", singleAtIdentifier},
-		{"@`a_3cbbc`", singleAtIdentifier},
-		{"@-3cbbc", singleAtIdentifier},
-		{"@!3cbbc", singleAtIdentifier},
-		{"@@global.test", doubleAtIdentifier},
-		{"@@session.test", doubleAtIdentifier},
-		{"@@local.test", doubleAtIdentifier},
-		{"@@test", doubleAtIdentifier},
-		{"@@global.`test`", doubleAtIdentifier},
-		{"@@session.`test`", doubleAtIdentifier},
-		{"@@local.`test`", doubleAtIdentifier},
-		{"@@`test`", doubleAtIdentifier},
+		{"@", singleAtIdentifierToken},
+		{"@''", singleAtIdentifierToken},
+		{"@1", singleAtIdentifierToken},
+		{"@.1_", singleAtIdentifierToken},
+		{"@-1.", singleAtIdentifierToken},
+		{"@~", singleAtIdentifierToken},
+		{"@$", singleAtIdentifierToken},
+		{"@a_3cbbc", singleAtIdentifierToken},
+		{"@`a_3cbbc`", singleAtIdentifierToken},
+		{"@-3cbbc", singleAtIdentifierToken},
+		{"@!3cbbc", singleAtIdentifierToken},
+		{"@@global.test", doubleAtIdentifierToken},
+		{"@@session.test", doubleAtIdentifierToken},
+		{"@@local.test", doubleAtIdentifierToken},
+		{"@@test", doubleAtIdentifierToken},
+		{"@@global.`test`", doubleAtIdentifierToken},
+		{"@@session.`test`", doubleAtIdentifierToken},
+		{"@@local.`test`", doubleAtIdentifierToken},
+		{"@@`test`", doubleAtIdentifierToken},
 	}
 	runTest(t, table)
 }
@@ -106,67 +106,67 @@ func TestUnderscoreCS(t *testing.T) {
 	var v yySymType
 	scanner := NewScanner(`_utf8"string"`)
 	tok := scanner.Lex(&v)
-	if tok != underscoreCS {
-		t.Errorf("got %#v, want %#v", tok, underscoreCS)
+	if tok != charsetIntroducerToken {
+		t.Errorf("got %#v, want %#v", tok, charsetIntroducerToken)
 	}
 	tok = scanner.Lex(&v)
-	if tok != stringLit {
-		t.Errorf("got %#v, want %#v", tok, stringLit)
+	if tok != stringLiteralToken {
+		t.Errorf("got %#v, want %#v", tok, stringLiteralToken)
 	}
 
 	scanner.reset("N'string'")
 	tok = scanner.Lex(&v)
-	if tok != underscoreCS {
-		t.Errorf("got %#v, want %#v", tok, underscoreCS)
+	if tok != charsetIntroducerToken {
+		t.Errorf("got %#v, want %#v", tok, charsetIntroducerToken)
 	}
 	tok = scanner.Lex(&v)
-	if tok != stringLit {
-		t.Errorf("got %#v, want %#v", tok, stringLit)
+	if tok != stringLiteralToken {
+		t.Errorf("got %#v, want %#v", tok, stringLiteralToken)
 	}
 }
 
 func TestLiteral(t *testing.T) {
 	table := []testCaseItem{
-		{`'''a'''`, stringLit},
-		{`''a''`, stringLit},
-		{`""a""`, stringLit},
+		{`'''a'''`, stringLiteralToken},
+		{`''a''`, stringLiteralToken},
+		{`""a""`, stringLiteralToken},
 		{`\'a\'`, int('\\')},
 		{`\"a\"`, int('\\')},
-		{"0.2314", decLit},
-		{"1234567890123456789012345678901234567890", decLit},
-		{"132.313", decLit},
-		{"132.3e231", floatLit},
-		{"132.3e-231", floatLit},
-		{"001e-12", floatLit},
-		{"23416", intLit},
-		{"123test", identifier},
-		{"123" + string(unicode.ReplacementChar) + "xxx", identifier},
-		{"0", intLit},
-		{"0x3c26", hexLit},
-		{"x'13181C76734725455A'", hexLit},
-		{"0b01", bitLit},
-		{fmt.Sprintf("t1%c", 0), identifier},
-		{"N'some text'", underscoreCS},
-		{"n'some text'", underscoreCS},
-		{"\\N", null},
-		{".*", int('.')},       // `.`, `*`
-		{".1_t_1_x", int('.')}, // `.`, `1_t_1_x`
-		{"9e9e", floatLit},     // 9e9e = 9e9 + e
-		{".1e23", floatLit},    // `.1e23`
-		{".123", decLit},       // `.123`
-		{".1*23", decLit},      // `.1`, `*`, `23`
-		{".1,23", decLit},      // `.1`, `,`, `23`
-		{".1 23", decLit},      // `.1`, `23`
-		{".1$23", int('.')},    // `.`, `1$23`
-		{".1a23", int('.')},    // `.`, `1a23`
-		{".1e23$23", int('.')}, // `.`, `1e23$23`
-		{".1e23a23", int('.')}, // `.`, `1e23a23`
-		{".1C23", int('.')},    // `.`, `1C23`
-		{".1\u0081", int('.')}, // `.`, `1\u0081`
-		{".1\uff34", int('.')}, // `.`, `1\uff34`
-		{`b''`, bitLit},
-		{`b'0101'`, bitLit},
-		{`0b0101`, bitLit},
+		{"0.2314", decimalLiteralToken},
+		{"1234567890123456789012345678901234567890", decimalLiteralToken},
+		{"132.313", decimalLiteralToken},
+		{"132.3e231", floatLiteralToken},
+		{"132.3e-231", floatLiteralToken},
+		{"001e-12", floatLiteralToken},
+		{"23416", integerLiteralToken},
+		{"123test", identifierToken},
+		{"123" + string(unicode.ReplacementChar) + "xxx", identifierToken},
+		{"0", integerLiteralToken},
+		{"0x3c26", hexLiteralToken},
+		{"x'13181C76734725455A'", hexLiteralToken},
+		{"0b01", bitLiteralToken},
+		{fmt.Sprintf("t1%c", 0), identifierToken},
+		{"N'some text'", charsetIntroducerToken},
+		{"n'some text'", charsetIntroducerToken},
+		{"\\N", nullKeyword},
+		{".*", int('.')},               // `.`, `*`
+		{".1_t_1_x", int('.')},         // `.`, `1_t_1_x`
+		{"9e9e", floatLiteralToken},    // 9e9e = 9e9 + e
+		{".1e23", floatLiteralToken},   // `.1e23`
+		{".123", decimalLiteralToken},  // `.123`
+		{".1*23", decimalLiteralToken}, // `.1`, `*`, `23`
+		{".1,23", decimalLiteralToken}, // `.1`, `,`, `23`
+		{".1 23", decimalLiteralToken}, // `.1`, `23`
+		{".1$23", int('.')},            // `.`, `1$23`
+		{".1a23", int('.')},            // `.`, `1a23`
+		{".1e23$23", int('.')},         // `.`, `1e23$23`
+		{".1e23a23", int('.')},         // `.`, `1e23a23`
+		{".1C23", int('.')},            // `.`, `1C23`
+		{".1\u0081", int('.')},         // `.`, `1\u0081`
+		{".1\uff34", int('.')},         // `.`, `1\uff34`
+		{`b''`, bitLiteralToken},
+		{`b'0101'`, bitLiteralToken},
+		{`0b0101`, bitLiteralToken},
 	}
 	runTest(t, table)
 }
@@ -185,20 +185,20 @@ func runTest(t *testing.T, table []testCaseItem) {
 func TestLexerSuite_Comment(t *testing.T) {
 
 	table := []testCaseItem{
-		{"-- select --\n1", intLit},
-		{"/*!40101 SET character_set_client = utf8 */;", set},
-		{"/*+ BKA(t1) */", hintBegin},
+		{"-- select --\n1", integerLiteralToken},
+		{"/*!40101 SET character_set_client = utf8 */;", setKeyword},
+		{"/*+ BKA(t1) */", hintBeginToken},
 		{"/* SET character_set_client = utf8 */;", int(';')},
-		{"/* some comments */ SELECT ", selectKwd},
+		{"/* some comments */ SELECT ", selectKeyword},
 		{`-- comment continues to the end of line
-SELECT`, selectKwd},
+SELECT`, selectKeyword},
 		{`# comment continues to the end of line
-SELECT`, selectKwd},
-		{"#comment\n123", intLit},
+SELECT`, selectKeyword},
+		{"#comment\n123", integerLiteralToken},
 		{"--5", int('-')},
-		{"--\nSELECT", selectKwd},
+		{"--\nSELECT", selectKeyword},
 		{"--\tSELECT", 0},
-		{"--\r\nSELECT", selectKwd},
+		{"--\r\nSELECT", selectKeyword},
 		{"--", 0},
 	}
 	runTest(t, table)
@@ -249,8 +249,8 @@ func TestScanString(t *testing.T) {
 	for _, v := range table {
 		l := NewScanner(v.raw)
 		tok, pos, lit := l.scan()
-		if tok != stringLit {
-			t.Fatalf("got %#v, want %#v", tok, stringLit)
+		if tok != stringLiteralToken {
+			t.Fatalf("got %#v, want %#v", tok, stringLiteralToken)
 		}
 		if pos.Offset != 0 {
 			t.Fatalf("got %#v, want %#v", pos.Offset, 0)
@@ -287,11 +287,11 @@ func TestLexerSuite_Identifier(t *testing.T) {
 		l.reset(item[0])
 		var v yySymType
 		tok := l.Lex(&v)
-		if tok != identifier {
-			t.Fatalf("got %#v, want %#v", tok, identifier)
+		if tok != identifierToken {
+			t.Fatalf("got %#v, want %#v", tok, identifierToken)
 		}
-		if v.ident != item[1] {
-			t.Fatalf("got %#v, want %#v", v.ident, item[1])
+		if v.text != item[1] {
+			t.Fatalf("got %#v, want %#v", v.text, item[1])
 		}
 	}
 }
@@ -299,8 +299,8 @@ func TestLexerSuite_Identifier(t *testing.T) {
 func TestSpecialComment(t *testing.T) {
 	l := NewScanner("/*!40101 select\n5*/")
 	tok, pos, lit := l.scan()
-	if tok != identifier {
-		t.Fatalf("got %#v, want %#v", tok, identifier)
+	if tok != identifierToken {
+		t.Fatalf("got %#v, want %#v", tok, identifierToken)
 	}
 	if lit != "select" {
 		t.Fatalf("got %#v, want %#v", lit, "select")
@@ -310,8 +310,8 @@ func TestSpecialComment(t *testing.T) {
 	}
 
 	tok, pos, lit = l.scan()
-	if tok != intLit {
-		t.Fatalf("got %#v, want %#v", tok, intLit)
+	if tok != integerLiteralToken {
+		t.Fatalf("got %#v, want %#v", tok, integerLiteralToken)
 	}
 	if lit != "5" {
 		t.Fatalf("got %#v, want %#v", lit, "5")
@@ -329,7 +329,7 @@ func TestScannerResetTokenContext(t *testing.T) {
 		t.Fatal(tok)
 	}
 	l.reset("RESPECT NULLS")
-	if tok := l.Lex(&value); tok == respectNulls {
+	if tok := l.Lex(&value); tok == respectNullsToken {
 		t.Fatal("NULL treatment context leaked across reset")
 	}
 }
@@ -341,12 +341,12 @@ func TestOptimizerHint(t *testing.T) {
 		lit string
 		pos int
 	}{
-		{hintBegin, "", 2},
-		{identifier, "BKA", 6},
+		{hintBeginToken, "", 2},
+		{identifierToken, "BKA", 6},
 		{int('('), "(", 9},
-		{identifier, "t1", 10},
+		{identifierToken, "t1", 10},
 		{int(')'), ")", 12},
-		{hintEnd, "", 14},
+		{hintEndToken, "", 14},
 	}
 	for i := 0; ; i++ {
 		tok, pos, lit := l.scan()
@@ -382,10 +382,10 @@ func TestInt(t *testing.T) {
 		var v yySymType
 		scanner.reset(tt.input)
 		tok := scanner.Lex(&v)
-		if tok != intLit {
-			t.Fatalf("got %#v, want %#v", tok, intLit)
+		if tok != integerLiteralToken {
+			t.Fatalf("got %#v, want %#v", tok, integerLiteralToken)
 		}
-		switch i := v.item.(type) {
+		switch i := v.value.(type) {
 		case int64:
 			if uint64(i) != tt.expect {
 				t.Fatalf("got %#v, want %#v", uint64(i), tt.expect)
@@ -406,12 +406,12 @@ func TestLexerSuite_SQLModeANSIQuotes(t *testing.T) {
 		tok   int
 		ident string
 	}{
-		{`"identifier"`, identifier, "identifier"},
-		{"`identifier`", identifier, "identifier"},
-		{`"identifier""and"`, identifier, `identifier"and`},
-		{`'string''string'`, stringLit, "string'string"},
-		{`"identifier"'and'`, identifier, "identifier"},
-		{`'string'"identifier"`, stringLit, "string"},
+		{`"identifier"`, identifierToken, "identifier"},
+		{"`identifier`", identifierToken, "identifier"},
+		{`"identifier""and"`, identifierToken, `identifier"and`},
+		{`'string''string'`, stringLiteralToken, "string'string"},
+		{`"identifier"'and'`, identifierToken, "identifier"},
+		{`'string'"identifier"`, stringLiteralToken, "string"},
 	}
 	scanner := NewScanner("")
 	scanner.SetSQLMode(mysql.ModeANSIQuotes)
@@ -422,25 +422,25 @@ func TestLexerSuite_SQLModeANSIQuotes(t *testing.T) {
 		if tok != tt.tok {
 			t.Fatalf("got %#v, want %#v", tok, tt.tok)
 		}
-		if v.ident != tt.ident {
-			t.Fatalf("got %#v, want %#v", v.ident, tt.ident)
+		if v.text != tt.ident {
+			t.Fatalf("got %#v, want %#v", v.text, tt.ident)
 		}
 	}
 	scanner.reset(`'string' 'string'`)
 	var v yySymType
 	tok := scanner.Lex(&v)
-	if tok != stringLit {
-		t.Fatalf("got %#v, want %#v", tok, stringLit)
+	if tok != stringLiteralToken {
+		t.Fatalf("got %#v, want %#v", tok, stringLiteralToken)
 	}
-	if v.ident != "string" {
-		t.Fatalf("got %#v, want %#v", v.ident, "string")
+	if v.text != "string" {
+		t.Fatalf("got %#v, want %#v", v.text, "string")
 	}
 	tok = scanner.Lex(&v)
-	if tok != stringLit {
-		t.Fatalf("got %#v, want %#v", tok, stringLit)
+	if tok != stringLiteralToken {
+		t.Fatalf("got %#v, want %#v", tok, stringLiteralToken)
 	}
-	if v.ident != "string" {
-		t.Fatalf("got %#v, want %#v", v.ident, "string")
+	if v.text != "string" {
+		t.Fatalf("got %#v, want %#v", v.text, "string")
 	}
 }
 
@@ -450,7 +450,7 @@ func TestIllegal(t *testing.T) {
 		{"'fu", 0},
 		{"'\\n", 0},
 		{"'\\", 0},
-		{fmt.Sprintf("%c", 0), invalid},
+		{fmt.Sprintf("%c", 0), invalidToken},
 		{"`", 0},
 		{`"`, 0},
 		{"@`", 0},
@@ -542,45 +542,45 @@ func TestSpanLexicalSpelling(t *testing.T) {
 		mode                mysql.SQLMode
 		target              Dialect
 	}{
-		{name: "identifier", sql: "abc", tok: identifier, lit: "abc", raw: "abc"},
-		{name: "keyword", sql: "SELECT", tok: selectKwd, lit: "SELECT", raw: "SELECT"},
-		{name: "insert keyword", sql: "INSERT", tok: insertKwd, lit: "INSERT", raw: "INSERT"},
-		{name: "update keyword", sql: "UPDATE", tok: updateKwd, lit: "UPDATE", raw: "UPDATE"},
-		{name: "delete keyword", sql: "DELETE", tok: deleteKwd, lit: "DELETE", raw: "DELETE"},
-		{name: "replace keyword", sql: "REPLACE", tok: replaceKwd, lit: "REPLACE", raw: "REPLACE"},
-		{name: "backtick", sql: "`a``b`", tok: identifier, lit: "a`b", raw: "`a``b`"},
-		{name: "empty backtick", sql: "``", tok: identifier, raw: "``"},
-		{name: "string", sql: "'abc'", tok: stringLit, lit: "abc", raw: "'abc'"},
-		{name: "double quote", sql: `"abc"`, tok: stringLit, lit: "abc", raw: `"abc"`},
-		{name: "empty string", sql: "''", tok: stringLit, raw: "''"},
-		{name: "doubled quote", sql: "'a''b'", tok: stringLit, lit: "a'b", raw: "'a''b'"},
-		{name: "doubled double quote", sql: `"a""b"`, tok: stringLit, lit: `a"b`, raw: `"a""b"`},
-		{name: "escape", sql: `'a\nb'`, tok: stringLit, lit: "a\nb", raw: `'a\nb'`},
-		{name: "no escape mode", sql: `'a\nb'`, tok: stringLit, lit: `a\nb`, raw: `'a\nb'`, mode: mysql.ModeNoBackslashEscapes},
-		{name: "ANSI quote", sql: `"a""b"`, tok: identifier, lit: `a"b`, raw: `"a""b"`, mode: mysql.ModeANSIQuotes},
-		{name: "empty ANSI quote", sql: `""`, tok: identifier, raw: `""`, mode: mysql.ModeANSIQuotes},
-		{name: "ANSI backslash", sql: `"a\nb"`, tok: identifier, lit: `a\nb`, raw: `"a\nb"`, mode: mysql.ModeANSIQuotes},
-		{name: "ANSI backslash doubled", sql: `"a\\b"`, tok: identifier, lit: `a\\b`, raw: `"a\\b"`, mode: mysql.ModeANSIQuotes},
-		{name: "double quote string escape", sql: `"a\nb"`, tok: stringLit, lit: "a\nb", raw: `"a\nb"`},
-		{name: "UTF8 identifier", sql: " 名字", tok: identifier, lit: "名字", raw: "名字"},
-		{name: "UTF8 string", sql: "'名字'", tok: stringLit, lit: "名字", raw: "'名字'"},
-		{name: "hex", sql: "X'12'", tok: hexLit, lit: "X'12'", raw: "X'12'"},
-		{name: "bit", sql: "B'01'", tok: bitLit, lit: "B'01'", raw: "B'01'"},
-		{name: "decimal", sql: "1.20", tok: decLit, lit: "1.20", raw: "1.20"},
-		{name: "parameter", sql: "?", tok: paramMarker, raw: "?", lit: "?"},
-		{name: "line comment", sql: "-- comment\nSELECT", tok: selectKwd, lit: "SELECT", raw: "SELECT"},
-		{name: "hash comment", sql: "# comment\nSELECT", tok: selectKwd, lit: "SELECT", raw: "SELECT"},
-		{name: "block comment", sql: "/* skipped */ SELECT", tok: selectKwd, lit: "SELECT", raw: "SELECT"},
-		{name: "MySQL comment", sql: "/*!50000 `a``b` */", tok: identifier, lit: "a`b", raw: "`a``b`", target: DialectMySQL},
-		{name: "nested ordinary comment", sql: "/*! /* skipped */ `a``b` */", tok: identifier, lit: "a`b", raw: "`a``b`"},
-		{name: "MariaDB comment", sql: "/*M! `a``b` */", tok: identifier, lit: "a`b", raw: "`a``b`", target: DialectMariaDB},
-		{name: "skipped MariaDB comment", sql: "/*M! `a``b` */ x", tok: identifier, lit: "x", raw: "x", target: DialectMySQL},
-		{name: "respect nulls", sql: "LAST_VALUE(x) RESPECT NULLS", skip: 4, tok: respectNulls, lit: "RESPECT", raw: "RESPECT NULLS"},
-		{name: "ignore nulls", sql: "LAST_VALUE(x) IGNORE\t\nNULLS", skip: 4, tok: ignoreNulls, lit: "IGNORE", raw: "IGNORE\t\nNULLS"},
-		{name: "nulls without follow", sql: "RESPECT NULLS", tok: respect, lit: "RESPECT", raw: "RESPECT"},
-		{name: "nulls Unicode boundary", sql: "LAST_VALUE(x) IGNORE NULLS名", skip: 4, tok: ignore, lit: "IGNORE", raw: "IGNORE"},
+		{name: "identifier", sql: "abc", tok: identifierToken, lit: "abc", raw: "abc"},
+		{name: "keyword", sql: "SELECT", tok: selectKeyword, lit: "SELECT", raw: "SELECT"},
+		{name: "insert keyword", sql: "INSERT", tok: insertKeyword, lit: "INSERT", raw: "INSERT"},
+		{name: "update keyword", sql: "UPDATE", tok: updateKeyword, lit: "UPDATE", raw: "UPDATE"},
+		{name: "delete keyword", sql: "DELETE", tok: deleteKeyword, lit: "DELETE", raw: "DELETE"},
+		{name: "replace keyword", sql: "REPLACE", tok: replaceKeyword, lit: "REPLACE", raw: "REPLACE"},
+		{name: "backtick", sql: "`a``b`", tok: identifierToken, lit: "a`b", raw: "`a``b`"},
+		{name: "empty backtick", sql: "``", tok: identifierToken, raw: "``"},
+		{name: "string", sql: "'abc'", tok: stringLiteralToken, lit: "abc", raw: "'abc'"},
+		{name: "double quote", sql: `"abc"`, tok: stringLiteralToken, lit: "abc", raw: `"abc"`},
+		{name: "empty string", sql: "''", tok: stringLiteralToken, raw: "''"},
+		{name: "doubled quote", sql: "'a''b'", tok: stringLiteralToken, lit: "a'b", raw: "'a''b'"},
+		{name: "doubled double quote", sql: `"a""b"`, tok: stringLiteralToken, lit: `a"b`, raw: `"a""b"`},
+		{name: "escape", sql: `'a\nb'`, tok: stringLiteralToken, lit: "a\nb", raw: `'a\nb'`},
+		{name: "no escape mode", sql: `'a\nb'`, tok: stringLiteralToken, lit: `a\nb`, raw: `'a\nb'`, mode: mysql.ModeNoBackslashEscapes},
+		{name: "ANSI quote", sql: `"a""b"`, tok: identifierToken, lit: `a"b`, raw: `"a""b"`, mode: mysql.ModeANSIQuotes},
+		{name: "empty ANSI quote", sql: `""`, tok: identifierToken, raw: `""`, mode: mysql.ModeANSIQuotes},
+		{name: "ANSI backslash", sql: `"a\nb"`, tok: identifierToken, lit: `a\nb`, raw: `"a\nb"`, mode: mysql.ModeANSIQuotes},
+		{name: "ANSI backslash doubled", sql: `"a\\b"`, tok: identifierToken, lit: `a\\b`, raw: `"a\\b"`, mode: mysql.ModeANSIQuotes},
+		{name: "double quote string escape", sql: `"a\nb"`, tok: stringLiteralToken, lit: "a\nb", raw: `"a\nb"`},
+		{name: "UTF8 identifier", sql: " 名字", tok: identifierToken, lit: "名字", raw: "名字"},
+		{name: "UTF8 string", sql: "'名字'", tok: stringLiteralToken, lit: "名字", raw: "'名字'"},
+		{name: "hex", sql: "X'12'", tok: hexLiteralToken, lit: "X'12'", raw: "X'12'"},
+		{name: "bit", sql: "B'01'", tok: bitLiteralToken, lit: "B'01'", raw: "B'01'"},
+		{name: "decimal", sql: "1.20", tok: decimalLiteralToken, lit: "1.20", raw: "1.20"},
+		{name: "parameter", sql: "?", tok: parameterToken, raw: "?", lit: "?"},
+		{name: "line comment", sql: "-- comment\nSELECT", tok: selectKeyword, lit: "SELECT", raw: "SELECT"},
+		{name: "hash comment", sql: "# comment\nSELECT", tok: selectKeyword, lit: "SELECT", raw: "SELECT"},
+		{name: "block comment", sql: "/* skipped */ SELECT", tok: selectKeyword, lit: "SELECT", raw: "SELECT"},
+		{name: "MySQL comment", sql: "/*!50000 `a``b` */", tok: identifierToken, lit: "a`b", raw: "`a``b`", target: DialectMySQL},
+		{name: "nested ordinary comment", sql: "/*! /* skipped */ `a``b` */", tok: identifierToken, lit: "a`b", raw: "`a``b`"},
+		{name: "MariaDB comment", sql: "/*M! `a``b` */", tok: identifierToken, lit: "a`b", raw: "`a``b`", target: DialectMariaDB},
+		{name: "skipped MariaDB comment", sql: "/*M! `a``b` */ x", tok: identifierToken, lit: "x", raw: "x", target: DialectMySQL},
+		{name: "respect nulls", sql: "LAST_VALUE(x) RESPECT NULLS", skip: 4, tok: respectNullsToken, lit: "RESPECT", raw: "RESPECT NULLS"},
+		{name: "ignore nulls", sql: "LAST_VALUE(x) IGNORE\t\nNULLS", skip: 4, tok: ignoreNullsToken, lit: "IGNORE", raw: "IGNORE\t\nNULLS"},
+		{name: "nulls without follow", sql: "RESPECT NULLS", tok: respectKeyword, lit: "RESPECT", raw: "RESPECT"},
+		{name: "nulls Unicode boundary", sql: "LAST_VALUE(x) IGNORE NULLS名", skip: 4, tok: ignoreKeyword, lit: "IGNORE", raw: "IGNORE"},
 		// The old boundary check merges an ASCII suffix; this batch must not fix it.
-		{name: "nulls ASCII suffix", sql: "LAST_VALUE(x) IGNORE NULLSxyz", skip: 5, tok: identifier, lit: "xyz", raw: "xyz"},
+		{name: "nulls ASCII suffix", sql: "LAST_VALUE(x) IGNORE NULLSxyz", skip: 5, tok: identifierToken, lit: "xyz", raw: "xyz"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewScanner(tc.sql)
@@ -592,8 +592,8 @@ func TestSpanLexicalSpelling(t *testing.T) {
 			tok := s.Lex(&v)
 			start := strings.Index(tc.sql, tc.raw)
 			want := loc.Span{Start: loc.ByteOffset(start), End: loc.ByteOffset(start + len(tc.raw))}
-			if tok != tc.tok || v.ident != tc.lit || v.offset != start || v.span != want {
-				t.Fatalf("got token=%d lit=%q offset=%d span=%v, want %d %q %d %v", tok, v.ident, v.offset, v.span, tc.tok, tc.lit, start, want)
+			if tok != tc.tok || v.text != tc.lit || v.offset != start || v.span != want {
+				t.Fatalf("got token=%d lit=%q offset=%d span=%v, want %d %q %d %v", tok, v.text, v.offset, v.span, tc.tok, tc.lit, start, want)
 			}
 			raw, err := v.span.Slice(tc.sql)
 			if err != nil || raw != tc.raw {
@@ -612,20 +612,20 @@ func TestSpanHintMarkersAndBody(t *testing.T) {
 				tok      int
 				lit, raw string
 			}
-			want := []hintToken{{hintBegin, "", "/*+"}}
+			want := []hintToken{{hintBeginToken, "", "/*+"}}
 			if strings.ContainsRune(sql, 0) {
-				want = append(want, hintToken{invalid, "", "\x00"})
+				want = append(want, hintToken{invalidToken, "", "\x00"})
 			}
 			want = append(want, []hintToken{
-				{identifier, "a", "a"}, {'(', "(", "("}, {intLit, "1", "1"},
-				{')', ")", ")"}, {hintEnd, "", "*/"}, {identifier, "x", "x"},
+				{identifierToken, "a", "a"}, {'(', "(", "("}, {integerLiteralToken, "1", "1"},
+				{')', ")", ")"}, {hintEndToken, "", "*/"}, {identifierToken, "x", "x"},
 			}...)
 			for _, w := range want {
 				tok := s.Lex(&v)
 				start := strings.Index(sql, w.raw)
 				span := loc.Span{Start: loc.ByteOffset(start), End: loc.ByteOffset(start + len(w.raw))}
-				if tok != w.tok || v.ident != w.lit || v.offset != start || v.span != span {
-					t.Fatalf("got token=%d lit=%q offset=%d span=%v, want %d %q %d %v", tok, v.ident, v.offset, v.span, w.tok, w.lit, start, span)
+				if tok != w.tok || v.text != w.lit || v.offset != start || v.span != span {
+					t.Fatalf("got token=%d lit=%q offset=%d span=%v, want %d %q %d %v", tok, v.text, v.offset, v.span, w.tok, w.lit, start, span)
 				}
 			}
 			if tok := s.Lex(&v); tok != 0 || v.span != loc.InvalidSpan() {
@@ -646,13 +646,13 @@ func TestSpanDelimiterKeepsLegacyOffset(t *testing.T) {
 		start, end int
 		offset     int
 	}{
-		{intLit, "1", "1", 13, 14, 13}, {';', "", "$$", 14, 16, 16},
-		{intLit, "2", "2", 29, 30, 29}, {';', ";", ";", 30, 31, 30},
+		{integerLiteralToken, "1", "1", 13, 14, 13}, {';', "", "$$", 14, 16, 16},
+		{integerLiteralToken, "2", "2", 29, 30, 29}, {';', ";", ";", 30, 31, 30},
 	} {
 		tok := s.Lex(&v)
 		span := loc.Span{Start: loc.ByteOffset(w.start), End: loc.ByteOffset(w.end)}
-		if tok != w.tok || v.ident != w.lit || v.offset != w.offset || v.span != span {
-			t.Fatalf("got token=%d lit=%q offset=%d span=%v, want %d %q %d %v", tok, v.ident, v.offset, v.span, w.tok, w.lit, w.offset, span)
+		if tok != w.tok || v.text != w.lit || v.offset != w.offset || v.span != span {
+			t.Fatalf("got token=%d lit=%q offset=%d span=%v, want %d %q %d %v", tok, v.text, v.offset, v.span, w.tok, w.lit, w.offset, span)
 		}
 		raw, err := v.span.Slice(sql)
 		if err != nil || raw != w.raw {
@@ -672,7 +672,7 @@ func TestSpanErrorsAndEOF(t *testing.T) {
 		{"unterminated backtick", "`abc", 0, 1, loc.Span{Start: 0, End: 4}},
 		{"unterminated string", "'abc", 0, 1, loc.Span{Start: 0, End: 4}},
 		{"unterminated comment", "/* abc", 0, 1, loc.Span{Start: 0, End: 6}},
-		{"unconsumed invalid", "\x00", invalid, 0, loc.Span{Start: 0, End: 0}},
+		{"unconsumed invalid", "\x00", invalidToken, 0, loc.Span{Start: 0, End: 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := NewScanner(tc.sql)
@@ -700,7 +700,7 @@ func TestSpanScannerReuseAndSubstringLifetime(t *testing.T) {
 				if sql[0] == '\'' {
 					start = 1
 				}
-				if unsafe.StringData(v.ident) != unsafe.StringData(sql[start:]) {
+				if unsafe.StringData(v.text) != unsafe.StringData(sql[start:]) {
 					t.Fatal("undecoded token no longer reuses the input substring")
 				}
 			}
@@ -712,11 +712,11 @@ func TestSpanScannerReuseAndSubstringLifetime(t *testing.T) {
 				t.Fatal("reset retained a previous token range")
 			}
 			s.Lex(&v)
-			if saved.ident == "" || saved.span != (loc.Span{Start: 0, End: loc.ByteOffset(len(sql))}) {
+			if saved.text == "" || saved.span != (loc.Span{Start: 0, End: loc.ByteOffset(len(sql))}) {
 				t.Fatal("saved semantic value lost its spelling or range")
 			}
-			if saved.ident != tc.want {
-				t.Fatalf("saved spelling changed after reset: %q, want %q", saved.ident, tc.want)
+			if saved.text != tc.want {
+				t.Fatalf("saved spelling changed after reset: %q, want %q", saved.text, tc.want)
 			}
 		})
 	}

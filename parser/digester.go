@@ -92,7 +92,7 @@ func (d *sqlDigester) normalize(sql string) {
 	d.lexer.reset(sql)
 	for {
 		tok, pos, lit := d.lexer.scan()
-		if tok == invalid {
+		if tok == invalidToken {
 			break
 		}
 		if tok == unicode.ReplacementChar && d.lexer.r.eof() {
@@ -125,13 +125,13 @@ func (d *sqlDigester) normalize(sql string) {
 
 func (d *sqlDigester) reduceOptimizerHint(tok *token) (reduced bool) {
 	// ignore /*+..*/
-	if tok.tok == hintBegin {
+	if tok.tok == hintBeginToken {
 		for {
 			tok, _, _ := d.lexer.scan()
 			if tok == 0 || (tok == unicode.ReplacementChar && d.lexer.r.eof()) {
 				break
 			}
-			if tok == hintEnd {
+			if tok == hintEndToken {
 				reduced = true
 				break
 			}
@@ -197,7 +197,7 @@ func (d *sqlDigester) reduceLit(currTok *token) {
 	}
 
 	// order by n => order by n
-	if currTok.tok == intLit {
+	if currTok.tok == integerLiteralToken {
 		if d.isOrderOrGroupBy() {
 			return
 		}
@@ -292,7 +292,7 @@ func (d *sqlDigester) isStarParam() (starParam bool) {
 
 func (d *sqlDigester) isLit(t token) (beLit bool) {
 	tok := t.tok
-	if d.isNumLit(tok) || tok == stringLit || tok == bitLit {
+	if d.isNumLit(tok) || tok == stringLiteralToken || tok == bitLiteralToken {
 		beLit = true
 	} else if t.lit == "*" {
 		beLit = true
@@ -302,7 +302,7 @@ func (d *sqlDigester) isLit(t token) (beLit bool) {
 
 func (d *sqlDigester) isNumLit(tok int) (beNum bool) {
 	switch tok {
-	case intLit, decLit, floatLit, hexLit:
+	case integerLiteralToken, decimalLiteralToken, floatLiteralToken, hexLiteralToken:
 		beNum = true
 	default:
 	}

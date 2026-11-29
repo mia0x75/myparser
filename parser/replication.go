@@ -245,13 +245,13 @@ func replicationUnsignedNumber(text string, span loc.Span) ast.ExprNode {
 func replicationUnsignedToken(value *yySymType, token int, text string) int {
 	number, overflow := replicationUnsignedPrefix(text)
 	if number <= 1<<63-1 {
-		value.item = int64(number)
+		value.value = int64(number)
 	} else {
-		value.item = number
+		value.value = number
 	}
-	if token == intLit && overflow {
+	if token == integerLiteralToken && overflow {
 		// Oversized integer tokens are DECIMAL_NUM, not real_ulong_num integers.
-		return decLit
+		return decimalLiteralToken
 	}
 	return token
 }
