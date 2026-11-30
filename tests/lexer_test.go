@@ -19,8 +19,8 @@ import (
 
 func TestTokenID(t *testing.T) {
 	for str, tok := range keywordTokens {
-		l := parserpkg.NewScanner(str)
-		tok1 := nextScannerToken(l.Lex)
+		l := parserpkg.NewLexer(str)
+		tok1 := l.NextToken().Kind
 		if tok != tok1 {
 			t.Errorf("got %#v, want %#v", tok, tok1)
 		}
@@ -56,8 +56,8 @@ func TestNestedExecutableComments(t *testing.T) {
 func TestSingleChar(t *testing.T) {
 	table := []byte{'|', '&', '-', '+', '*', '/', '%', '^', '~', '(', ',', ')'}
 	for _, tok := range table {
-		l := parserpkg.NewScanner(string(tok))
-		tok1 := nextScannerToken(l.Lex)
+		l := parserpkg.NewLexer(string(tok))
+		tok1 := l.NextToken().Kind
 		if int(tok) != tok1 {
 			t.Errorf("got %#v, want %#v", int(tok), tok1)
 		}
@@ -106,22 +106,22 @@ func TestAtLeadingIdentifier(t *testing.T) {
 }
 
 func TestUnderscoreCS(t *testing.T) {
-	scanner := parserpkg.NewScanner(`_utf8"string"`)
-	tok := nextScannerToken(scanner.Lex)
+	scanner := parserpkg.NewLexer(`_utf8"string"`)
+	tok := scanner.NextToken().Kind
 	if tok != charsetIntroducerToken {
 		t.Errorf("got %#v, want %#v", tok, charsetIntroducerToken)
 	}
-	tok = nextScannerToken(scanner.Lex)
+	tok = scanner.NextToken().Kind
 	if tok != stringLiteralToken {
 		t.Errorf("got %#v, want %#v", tok, stringLiteralToken)
 	}
 
-	scanner = parserpkg.NewScanner("N'string'")
-	tok = nextScannerToken(scanner.Lex)
+	scanner = parserpkg.NewLexer("N'string'")
+	tok = scanner.NextToken().Kind
 	if tok != charsetIntroducerToken {
 		t.Errorf("got %#v, want %#v", tok, charsetIntroducerToken)
 	}
-	tok = nextScannerToken(scanner.Lex)
+	tok = scanner.NextToken().Kind
 	if tok != stringLiteralToken {
 		t.Errorf("got %#v, want %#v", tok, stringLiteralToken)
 	}
@@ -175,8 +175,8 @@ func TestLiteral(t *testing.T) {
 
 func runTest(t *testing.T, table []testCaseItem) {
 	for _, v := range table {
-		l := parserpkg.NewScanner(v.str)
-		tok := nextScannerToken(l.Lex)
+		l := parserpkg.NewLexer(v.str)
+		tok := l.NextToken().Kind
 		if tok != v.tok {
 			t.Errorf("%s: got %#v, want %#v", v.str, tok, v.tok)
 		}
@@ -280,8 +280,8 @@ func TestLexerSuite_Identifier(t *testing.T) {
 	}
 	for _, item := range table {
 		t.Run(item[0], func(t *testing.T) {
-			scanner := parserpkg.NewScanner(item[0])
-			if got := nextScannerToken(scanner.Lex); got != identifierToken {
+			scanner := parserpkg.NewLexer(item[0])
+			if got := scanner.NextToken().Kind; got != identifierToken {
 				t.Fatalf("token = %d, want identifier", got)
 			}
 			raw := item[0]
@@ -333,11 +333,11 @@ func TestScannerResetTokenContext(t *testing.T) {
 
 func TestOptimizerHint(t *testing.T) {
 	const sql = "  /*+ BKA(t1) */"
-	s := parserpkg.NewScanner(sql)
+	s := parserpkg.NewLexer(sql)
 	for i, want := range []struct{ token, offset int }{
 		{hintBeginToken, 2}, {identifierToken, 6}, {'(', 9}, {identifierToken, 10}, {')', 12}, {hintEndToken, 14}, {0, 0},
 	} {
-		if got := nextScannerToken(s.Lex); got != want.token {
+		if got := s.NextToken().Kind; got != want.token {
 			t.Fatalf("hint token %d=%d, want %d", i, got, want.token)
 		}
 		if want.token != 0 {
@@ -385,9 +385,9 @@ func TestLexerSuite_SQLModeANSIQuotes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			scanner := parserpkg.NewScanner(tt.input)
+			scanner := parserpkg.NewLexer(tt.input)
 			scanner.SetSQLMode(mysql.ModeANSIQuotes)
-			if got := nextScannerToken(scanner.Lex); got != tt.tok {
+			if got := scanner.NextToken().Kind; got != tt.tok {
 				t.Fatalf("token = %d, want %d", got, tt.tok)
 			}
 			expr, _ := scannerExpression(t, tt.input, mysql.ModeANSIQuotes)
@@ -396,10 +396,10 @@ func TestLexerSuite_SQLModeANSIQuotes(t *testing.T) {
 			}
 		})
 	}
-	scanner := parserpkg.NewScanner(`'string' 'string'`)
+	scanner := parserpkg.NewLexer(`'string' 'string'`)
 	scanner.SetSQLMode(mysql.ModeANSIQuotes)
 	for range 2 {
-		if got := nextScannerToken(scanner.Lex); got != stringLiteralToken {
+		if got := scanner.NextToken().Kind; got != stringLiteralToken {
 			t.Fatalf("token = %d, want string", got)
 		}
 	}
@@ -564,14 +564,14 @@ func TestSpanLexicalSpelling(t *testing.T) {
 		{name: "nulls ASCII suffix", sql: "LAST_VALUE(x) IGNORE NULLSxyz", skip: 5, tok: identifierToken, lit: "xyz", raw: "xyz"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := parserpkg.NewScanner(tc.sql)
+			s := parserpkg.NewLexer(tc.sql)
 			s.SetSQLMode(tc.mode)
 			s.EnableWindowFunc(true)
 			if tc.name != "skipped MariaDB comment" {
 				for range tc.skip {
-					nextScannerToken(s.Lex)
+					_ = s.NextToken()
 				}
-				if got := nextScannerToken(s.Lex); got != tc.tok {
+				if got := s.NextToken().Kind; got != tc.tok {
 					t.Fatalf("token = %d, want %d", got, tc.tok)
 				}
 				start := strings.Index(tc.sql, tc.raw)
@@ -616,7 +616,7 @@ func TestSpanLexicalSpelling(t *testing.T) {
 func TestSpanHintMarkersAndBody(t *testing.T) {
 	for _, sql := range []string{"/*+ a(1) */ x", "/*+ \x00 a(1) */ x"} {
 		t.Run(sql, func(t *testing.T) {
-			s := parserpkg.NewScanner(sql)
+			s := parserpkg.NewLexer(sql)
 			type hintToken struct {
 				token int
 				raw   string
@@ -629,7 +629,7 @@ func TestSpanHintMarkersAndBody(t *testing.T) {
 				{identifierToken, "a"}, {'(', "("}, {integerLiteralToken, "1"}, {')', ")"}, {hintEndToken, "*/"}, {identifierToken, "x"}, {0, ""},
 			}...)
 			for i, token := range want {
-				if got := nextScannerToken(s.Lex); got != token.token {
+				if got := s.NextToken().Kind; got != token.token {
 					t.Fatalf("hint token %d=%d, want %d", i, got, token.token)
 				}
 				if token.token != 0 {
@@ -654,15 +654,15 @@ func TestSpanHintMarkersAndBody(t *testing.T) {
 
 func TestSpanDelimiterKeepsLegacyOffset(t *testing.T) {
 	const input = ";DELIMITER $$\n1$$\nDELIMITER ;\n2;"
-	s := parserpkg.NewScanner(input)
-	if got := nextScannerToken(s.Lex); got != ';' {
+	s := parserpkg.NewLexer(input)
+	if got := s.NextToken().Kind; got != ';' {
 		t.Fatalf("statement boundary = %d, want semicolon", got)
 	}
 	// The initial statement boundary shifts the original offsets by one byte.
 	for i, want := range []struct{ token, offset int }{
 		{integerLiteralToken, 14}, {';', 17}, {integerLiteralToken, 30}, {';', 31}, {0, 0},
 	} {
-		if got := nextScannerToken(s.Lex); got != want.token {
+		if got := s.NextToken().Kind; got != want.token {
 			t.Fatalf("delimiter token %d=%d, want %d", i, got, want.token)
 		}
 		if want.token != 0 {
@@ -692,8 +692,8 @@ func TestSpanErrorsAndEOF(t *testing.T) {
 		{"unterminated string", "'abc", 0, 1}, {"unterminated comment", "/* abc", 0, 1}, {"unconsumed invalid", "\x00", invalidToken, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := parserpkg.NewScanner(tc.sql)
-			got := nextScannerToken(s.Lex)
+			s := parserpkg.NewLexer(tc.sql)
+			got := s.NextToken().Kind
 			warns, errs := s.Errors()
 			if got != tc.tok || len(errs) != tc.errs || len(warns) != 0 {
 				t.Fatalf("token=%d errors=%v warnings=%v", got, errs, warns)

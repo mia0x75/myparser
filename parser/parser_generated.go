@@ -25914,7 +25914,7 @@ yydefault:
 		yyDollar = yyS[yypt-0 : yypt+1]
 		{
 			/* EMPTY */
-			yylex.(*Scanner).replicationNumbers = true
+			yylex.(*scanner).replicationNumbers = true
 			yyVAL.value = nil
 		}
 	case 1746:

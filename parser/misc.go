@@ -33,7 +33,7 @@ func isUserVarChar(ch rune) bool {
 type trieNode struct {
 	childs [256]*trieNode
 	token  int
-	fn     func(s *Scanner) (int, Pos, string)
+	fn     func(s *Lexer) (int, Pos, string)
 }
 
 var ruleTable trieNode
@@ -56,7 +56,7 @@ func initTokenString(str string, tok int) {
 	node.token = tok
 }
 
-func initTokenFunc(str string, fn func(s *Scanner) (int, Pos, string)) {
+func initTokenFunc(str string, fn func(s *Lexer) (int, Pos, string)) {
 	for i := 0; i < len(str); i++ {
 		c := str[i]
 		if ruleTable.childs[c] == nil {
@@ -160,7 +160,7 @@ func diagnosticsConditionItemName(name string) (ast.DiagnosticsItemName, bool) {
 	return 0, false
 }
 
-func (s *Scanner) isTokenIdentifier(lit string, offset int) int {
+func (s *Lexer) isTokenIdentifier(lit string, offset int) int {
 	// An identifier before or after '.' means it is part of a qualified identifier.
 	// We do not parse it as keyword.
 	next := offset + len(lit)
@@ -214,7 +214,7 @@ func (s *Scanner) isTokenIdentifier(lit string, offset int) int {
 // nullTreatmentFollows reports whether a NULL treatment keyword can follow the
 // previous token. The treatment follows the closing parenthesis of a function
 // call or the FROM FIRST/FROM LAST clause of NTH_VALUE.
-func (s *Scanner) nullTreatmentFollows() bool {
+func (s *Lexer) nullTreatmentFollows() bool {
 	switch s.lastTok {
 	case ')', firstKeyword, lastKeyword:
 		return true
@@ -227,7 +227,7 @@ func (s *Scanner) nullTreatmentFollows() bool {
 // grammar and they always follow the closing parenthesis of a function call.
 // Merging them keeps the grammar free of the shift/reduce conflict between
 // the scalar LAST_VALUE call and the window function null treatment.
-func (s *Scanner) consumeNullsWord() bool {
+func (s *Lexer) consumeNullsWord() bool {
 	rest := s.r.s[s.r.p.Offset:]
 	i := 0
 	for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\r' || rest[i] == '\n') {

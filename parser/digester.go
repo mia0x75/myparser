@@ -48,7 +48,7 @@ func Normalize(sql string) (result string) {
 var digesterPool = sync.Pool{
 	New: func() interface{} {
 		return &sqlDigester{
-			lexer:  NewScanner(""),
+			lexer:  NewLexer(""),
 			hasher: sha256.New(),
 		}
 	},
@@ -57,7 +57,7 @@ var digesterPool = sync.Pool{
 // sqlDigester is used to compute DigestHash or Normalize for sql.
 type sqlDigester struct {
 	buffer bytes.Buffer
-	lexer  *Scanner
+	lexer  *Lexer
 	hasher hash2.Hash
 	tokens tokenDeque
 }

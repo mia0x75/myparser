@@ -15506,7 +15506,7 @@ ChangeMasterStmt:
 ReplicationLiteralMode:
 		{
 		/* EMPTY */
-		yylex.(*Scanner).replicationNumbers = true
+		yylex.(*scanner).replicationNumbers = true
 		$$ = nil
 		}
 	;

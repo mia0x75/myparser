@@ -180,10 +180,10 @@ func (parser *Parser) parse(sql string, target Dialect) (stmt []ast.StmtNode, wa
 	st.result = nil
 	st.joinGroups = nil
 	st.paramIndex = 0
+	st.lexer.reset(sql)
 	st.lexer.sqlMode = parser.sqlModeValue()
 	st.lexer.target = target
 	st.lexer.supportWindowFunc = parser.supportWindowFuncValue()
-	st.lexer.reset(sql)
 	st.lexer.parser = st
 	yyParse(&st.lexer)
 	st.joinGroups = nil
@@ -281,19 +281,19 @@ func (st *parseState) endOffset(v *yySymType) int {
 // yyParse. The generated parser (golang.org/x/tools/cmd/goyacc) hands actions
 // only the yyLexer, so grammar actions resolve the owning state through it.
 func yyGetParser(l yyLexer) *parseState {
-	return l.(*Scanner).parser
+	return l.(*scanner).parser
 }
 
 // yyErrorf builds a scanner-located error, mirroring the yyLexer.Errorf that the
 // previous generator exposed on the lexer interface.
 func yyErrorf(l yyLexer, format string, a ...interface{}) error {
-	return l.(*Scanner).Errorf(format, a...)
+	return l.(*scanner).Errorf(format, a...)
 }
 
 // yyAppendErr records an error on the scanner, mirroring the yyLexer.AppendError
 // that the previous generator exposed on the lexer interface.
 func yyAppendErr(l yyLexer, err error) {
-	l.(*Scanner).AppendError(err)
+	l.(*scanner).AppendError(err)
 }
 
 // reservedRoleNames are the MySQL keywords and labels that must be quoted when

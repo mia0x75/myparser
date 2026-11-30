@@ -22,9 +22,9 @@ func TestBuiltinFunctionKeywords(t *testing.T) {
 				{name: "ignore space", sql: spelling + " (", mode: mysql.ModeIgnoreSpace, want: expected},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					scanner := parserpkg.NewScanner(tc.sql)
+					scanner := parserpkg.NewLexer(tc.sql)
 					scanner.SetSQLMode(tc.mode)
-					if got := nextScannerToken(scanner.Lex); got != tc.want {
+					if got := scanner.NextToken().Kind; got != tc.want {
 						t.Fatalf("Lex(%q) = %d, want %d", tc.sql, got, tc.want)
 					}
 				})
@@ -45,9 +45,9 @@ func TestWindowFunctionKeywords(t *testing.T) {
 				if want == 0 {
 					want = identifierToken
 				}
-				scanner := parserpkg.NewScanner(strings.ToLower(spelling))
+				scanner := parserpkg.NewLexer(strings.ToLower(spelling))
 				scanner.EnableWindowFunc(enabled)
-				if got := nextScannerToken(scanner.Lex); got != want {
+				if got := scanner.NextToken().Kind; got != want {
 					t.Fatalf("Lex(%q), window=%t: got %d, want %d", spelling, enabled, got, want)
 				}
 			}

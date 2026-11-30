@@ -8,12 +8,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/mia0x75/parserkit/lex"
 	"github.com/mia0x75/parserkit/loc"
 
 	"github.com/mia0x75/myparser/mysql"
 )
 
-var _ = yyLexer(&Scanner{})
+var _ = yyLexer(&scanner{})
 
 // Pos represents the position of a token.
 type Pos struct {
@@ -22,8 +23,8 @@ type Pos struct {
 	Offset int
 }
 
-// Scanner implements the yyLexer interface.
-type Scanner struct {
+// Lexer implements the raw MySQL/MariaDB lexer.
+type Lexer struct {
 	r   reader
 	buf bytes.Buffer
 
@@ -68,9 +69,8 @@ type Scanner struct {
 	replicationNumbers   bool
 	replicationHeartbeat bool
 
-	// parser is the owning parse state, set by Parser.parse before yyParse
-	// runs. Grammar actions resolve it via yyGetParser to reach parser state.
-	parser *parseState
+	// parserMode distinguishes yacc parsing from raw lexer use.
+	parserMode bool
 }
 
 type specialCommentScanner interface {
@@ -79,12 +79,12 @@ type specialCommentScanner interface {
 }
 
 type mysqlSpecificCodeScanner struct {
-	*Scanner
+	*Lexer
 	Pos
 }
 
 func (s *mysqlSpecificCodeScanner) scan() (tok int, pos Pos, lit string, span loc.Span) {
-	tok, pos, lit = s.Scanner.scan()
+	tok, pos, lit = s.Lexer.scan()
 	span = s.lastScanSpan
 	if span.Valid() {
 		span.Start += loc.ByteOffset(s.Offset)
@@ -97,13 +97,13 @@ func (s *mysqlSpecificCodeScanner) scan() (tok int, pos Pos, lit string, span lo
 }
 
 type optimizerHintScanner struct {
-	*Scanner
+	*Lexer
 	Pos
 	end bool
 }
 
 func (s *optimizerHintScanner) scan() (tok int, pos Pos, lit string, span loc.Span) {
-	tok, pos, lit = s.Scanner.scan()
+	tok, pos, lit = s.Lexer.scan()
 	span = s.lastScanSpan
 	pos.Line += s.Line
 	pos.Col += s.Col
@@ -130,15 +130,33 @@ func (s *optimizerHintScanner) scan() (tok int, pos Pos, lit string, span loc.Sp
 	return
 }
 
+// NextToken returns the next raw token with its original spelling and byte span.
+func (s *Lexer) NextToken() lex.Token {
+	var value yySymType
+	tok := (&scanner{Lexer: s}).Lex(&value)
+	span := s.lastScanSpan
+	if !span.Valid() {
+		span = loc.Span{Start: loc.ByteOffset(value.offset), End: loc.ByteOffset(s.r.p.Offset)}
+	}
+	if !span.Within(len(s.r.s)) {
+		span = loc.InvalidSpan()
+	}
+	raw := ""
+	if span.Valid() {
+		raw = s.r.s[span.Start:span.End]
+	}
+	return lex.Token{Kind: tok, Raw: raw, Span: span}
+}
+
 // Errors returns the errors and warns during a scan.
-func (s *Scanner) Errors() (warns []error, errs []error) {
+func (s *Lexer) Errors() (warns []error, errs []error) {
 	return s.warns, s.errs
 }
 
 const maxRetainedScanBuffer = 64 << 10
 
 // reset resets the sql string to be scanned.
-func (s *Scanner) reset(sql string) {
+func (s *Lexer) reset(sql string) {
 	s.r = reader{s: sql, p: Pos{Line: 1}}
 	if s.buf.Cap() > maxRetainedScanBuffer {
 		s.buf = bytes.Buffer{}
@@ -154,6 +172,7 @@ func (s *Scanner) reset(sql string) {
 	s.stmtStart = true
 	s.replicationNumbers = false
 	s.replicationHeartbeat = false
+	s.parserMode = false
 	s.lastTok = 0
 	s.lastScanOffset = 0
 	s.lastScanSpan = loc.InvalidSpan()
@@ -162,7 +181,7 @@ func (s *Scanner) reset(sql string) {
 // consumeDelimiterCommand consumes a client-side `DELIMITER <value>` command
 // if the scanner is positioned at one, changes the active delimiter and
 // returns true. The command itself does not produce any token.
-func (s *Scanner) consumeDelimiterCommand() bool {
+func (s *Lexer) consumeDelimiterCommand() bool {
 	const kw = "delimiter"
 	rest := s.r.s[s.r.p.Offset:]
 	if len(rest) < len(kw) || !strings.EqualFold(rest[:len(kw)], kw) {
@@ -195,7 +214,7 @@ func (s *Scanner) consumeDelimiterCommand() bool {
 	return true
 }
 
-func (s *Scanner) stmtText() string {
+func (s *Lexer) stmtText() string {
 	if s.specialComment != nil {
 		if text := s.specialComment.stmtText(); text != "" {
 			return text
@@ -220,9 +239,8 @@ func (s *Scanner) stmtText() string {
 	return text
 }
 
-// Errorf tells scanner something is wrong.
-// Scanner satisfies yyLexer interface which need this function.
-func (s *Scanner) Errorf(format string, a ...interface{}) (err error) {
+// Errorf formats a scanner-positioned diagnostic.
+func (s *Lexer) Errorf(format string, a ...interface{}) (err error) {
 	str := fmt.Sprintf(format, a...)
 	val := s.r.s[s.lastScanOffset:]
 	var lenStr = ""
@@ -235,152 +253,57 @@ func (s *Scanner) Errorf(format string, a ...interface{}) (err error) {
 	return
 }
 
-// AppendError sets error into scanner.
-// Scanner satisfies yyLexer interface which need this function.
-func (s *Scanner) AppendError(err error) {
+// AppendError records an error produced by scanning or parsing.
+func (s *Lexer) AppendError(err error) {
 	if err == nil {
 		return
 	}
 	s.errs = append(s.errs, err)
 }
 
-// Error records a syntax error reported by the generated parser.
-// Scanner satisfies the yyLexer interface (Lex + Error) of
-// golang.org/x/tools/cmd/goyacc. The message produced by the generator is
-// intentionally ignored to keep the historical "line N column M near ..."
-// error text, which the previous generator emitted via Errorf("").
-func (s *Scanner) Error(msg string) {
+// Error records a syntax error reported by the generated parser. The yacc
+// adapter forwards here to retain the historical diagnostic format.
+func (s *Lexer) Error(msg string) {
 	_ = msg
 	s.AppendError(s.Errorf(""))
 }
 
-// Lex returns a token and store the token value in v.
-// Scanner satisfies yyLexer interface.
-// 0 and invalid are special token id this function would return:
-// return 0 tells parser that scanner meets EOF,
-// return invalid tells parser that scanner meets illegal character.
-func (s *Scanner) Lex(v *yySymType) int {
-	tok := s.lex(v)
-	// Track the token stream so the scanner can tell whether a NULL treatment
-	// keyword follows a function call.
-	s.lastTok = tok
-	return tok
-}
-
-func (s *Scanner) lex(v *yySymType) int {
-	tok, pos, lit := s.scan()
-	s.lastScanOffset = pos.Offset
-	if tok == int(';') {
-		s.stmtStart = true
-	} else if tok != 0 {
-		s.stmtStart = false
-	}
-	v.offset = pos.Offset
-	v.text = lit
-	if tok == identifierToken {
-		tok = handleIdent(v)
-	}
-	if tok == identifierToken {
-		end := s.r.p.Offset
-		if tok1 := s.isTokenIdentifier(lit, pos.Offset); tok1 != 0 {
-			tok = tok1
-		}
-		if s.r.p.Offset != end {
-			s.lastScanSpan.End = loc.ByteOffset(s.r.p.Offset)
-		}
-	}
-	v.span = s.lastScanSpan
-	if s.sqlMode.HasANSIQuotesMode() &&
-		tok == stringLiteralToken &&
-		s.r.s[v.offset] == '"' {
-		tok = identifierToken
-	}
-
-	if tok == concatenationToken && !(s.sqlMode.HasPipesAsConcatMode()) {
-		return logicalOrToken
-	}
-
-	if tok == notKeyword && s.sqlMode.HasHighNotPrecedenceMode() {
-		return highPrecedenceNotToken
-	}
-
-	if tok == int(';') || tok == 0 {
-		s.replicationNumbers = false
-		s.replicationHeartbeat = false
-	}
-	if s.replicationNumbers {
-		switch tok {
-		case masterHeartbeatPeriodKeyword, sourceHeartbeatPeriodKeyword:
-			s.replicationHeartbeat = true
-		case int(','):
-			s.replicationHeartbeat = false
-		}
-		if !s.replicationHeartbeat && (tok == integerLiteralToken || tok == decimalLiteralToken || tok == floatLiteralToken) {
-			return replicationUnsignedToken(v, tok, lit)
-		}
-	}
-
-	switch tok {
-	case integerLiteralToken:
-		return toInt(s, v, lit)
-	case floatLiteralToken:
-		return toFloat(s, v, lit)
-	case decimalLiteralToken:
-		return toDecimal(s, v, lit)
-	case hexLiteralToken:
-		return toHex(s, v, lit)
-	case bitLiteralToken:
-		return toBit(s, v, lit)
-	case singleAtIdentifierToken, doubleAtIdentifierToken, castKeyword, extractKeyword:
-		v.value = lit
-		return tok
-	case nullKeyword:
-		v.value = nil
-	case quotedIdentifier:
-		tok = identifierToken
-	}
-	if tok == unicode.ReplacementChar && s.r.eof() {
-		return 0
-	}
-	return tok
-}
-
 // SetSQLMode sets the SQL mode for scanner.
-func (s *Scanner) SetSQLMode(mode mysql.SQLMode) {
+func (s *Lexer) SetSQLMode(mode mysql.SQLMode) {
 	s.sqlMode = mode
 }
 
 // GetSQLMode return the SQL mode of scanner.
-func (s *Scanner) GetSQLMode() mysql.SQLMode {
+func (s *Lexer) GetSQLMode() mysql.SQLMode {
 	return s.sqlMode
 }
 
 // EnableWindowFunc controls whether the scanner recognize the keywords of window function.
-func (s *Scanner) EnableWindowFunc(val bool) {
+func (s *Lexer) EnableWindowFunc(val bool) {
 	s.supportWindowFunc = val
 }
 
-// InheritScanner returns a new scanner object which inherits configurations from the parent scanner.
-func (s *Scanner) InheritScanner(sql string) *Scanner {
-	return &Scanner{
+// InheritLexer returns a new lexer that inherits dialect configuration.
+func (s *Lexer) InheritLexer(sql string) *Lexer {
+	return &Lexer{
 		r:                 reader{s: sql},
 		sqlMode:           s.sqlMode,
 		target:            s.target,
 		supportWindowFunc: s.supportWindowFunc,
-		parser:            s.parser,
+		parserMode:        s.parserMode,
 	}
 }
 
-// NewScanner returns a new scanner object.
-func NewScanner(s string) *Scanner {
-	return &Scanner{r: reader{s: s}}
+// NewLexer returns a raw SQL lexer.
+func NewLexer(s string) *Lexer {
+	return &Lexer{r: reader{s: s}}
 }
 
-func (s *Scanner) skipWhitespace() rune {
+func (s *Lexer) skipWhitespace() rune {
 	return s.r.incAsLongAs(unicode.IsSpace)
 }
 
-func (s *Scanner) scan() (tok int, pos Pos, lit string) {
+func (s *Lexer) scan() (tok int, pos Pos, lit string) {
 	s.lastScanSpan = loc.InvalidSpan()
 	tok, pos, lit = s.scanToken()
 	// Recursive comment scans keep the inner token's range, not the outer cursor.
@@ -390,7 +313,7 @@ func (s *Scanner) scan() (tok int, pos Pos, lit string) {
 	return
 }
 
-func (s *Scanner) scanToken() (tok int, pos Pos, lit string) {
+func (s *Lexer) scanToken() (tok int, pos Pos, lit string) {
 	if s.specialComment != nil {
 		// Enter specialComment scan mode.
 		// for scanning such kind of comment: /*! MySQL-specific code */
@@ -452,7 +375,7 @@ func (s *Scanner) scanToken() (tok int, pos Pos, lit string) {
 	return
 }
 
-func startWithXx(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithXx(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	s.r.inc()
 	if s.r.peek() == '\'' {
@@ -472,7 +395,7 @@ func startWithXx(s *Scanner) (tok int, pos Pos, lit string) {
 	return
 }
 
-func startWithNn(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithNn(s *Lexer) (tok int, pos Pos, lit string) {
 	tok, pos, lit = scanIdentifier(s)
 	// The National Character Set, N'some text' or n'some test'.
 	// See https://dev.mysql.com/doc/refman/5.7/en/string-literals.html
@@ -486,7 +409,7 @@ func startWithNn(s *Scanner) (tok int, pos Pos, lit string) {
 	return
 }
 
-func startWithBb(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithBb(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	s.r.inc()
 	if s.r.peek() == '\'' {
@@ -506,14 +429,14 @@ func startWithBb(s *Scanner) (tok int, pos Pos, lit string) {
 	return
 }
 
-func startWithSharp(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithSharp(s *Lexer) (tok int, pos Pos, lit string) {
 	s.r.incAsLongAs(func(ch rune) bool {
 		return ch != '\n'
 	})
 	return s.scan()
 }
 
-func startWithDash(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithDash(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	if strings.HasPrefix(s.r.s[pos.Offset:], "--") {
 		remainLen := len(s.r.s[pos.Offset:])
@@ -540,7 +463,7 @@ func startWithDash(s *Scanner) (tok int, pos Pos, lit string) {
 	return
 }
 
-func startWithSlash(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithSlash(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	s.r.inc()
 	ch0 := s.r.peek()
@@ -593,8 +516,8 @@ func startWithSlash(s *Scanner) (tok int, pos Pos, lit string) {
 
 		// See https://dev.mysql.com/doc/refman/5.7/en/optimizer-hints.html
 		if strings.HasPrefix(comment, "/*+") {
-			if s.parser != nil {
-				switch s.parser.lexer.lastTok {
+			if s.parserMode {
+				switch s.lastTok {
 				case selectKeyword, insertKeyword, replaceKeyword, updateKeyword, deleteKeyword:
 				default:
 					return s.scan()
@@ -604,7 +527,7 @@ func startWithSlash(s *Scanner) (tok int, pos Pos, lit string) {
 			end := len(comment) - 2
 			sql := comment[begin:end]
 			s.specialComment = &optimizerHintScanner{
-				Scanner: s.InheritScanner(sql),
+				Lexer: s.InheritLexer(sql),
 				Pos: Pos{
 					pos.Line,
 					pos.Col,
@@ -622,7 +545,7 @@ func startWithSlash(s *Scanner) (tok int, pos Pos, lit string) {
 		if begin, executes := executableCommentHeader(comment, s.target); executes {
 			sql := comment[begin : len(comment)-2]
 			s.specialComment = &mysqlSpecificCodeScanner{
-				Scanner: s.InheritScanner(sql),
+				Lexer: s.InheritLexer(sql),
 				Pos: Pos{
 					pos.Line,
 					pos.Col,
@@ -672,7 +595,7 @@ func executableCommentHeader(comment string, target Dialect) (begin int, execute
 	}
 }
 
-func startWithAt(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithAt(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	s.r.inc()
 
@@ -708,7 +631,7 @@ func startWithAt(s *Scanner) (tok int, pos Pos, lit string) {
 	return
 }
 
-func scanIdentifier(s *Scanner) (int, Pos, string) {
+func scanIdentifier(s *Lexer) (int, Pos, string) {
 	pos := s.r.pos()
 	s.r.inc()
 	s.incIdentChars()
@@ -717,7 +640,7 @@ func scanIdentifier(s *Scanner) (int, Pos, string) {
 
 // atDelimiter reports whether the input at the current position starts with
 // the active custom delimiter.
-func (s *Scanner) atDelimiter() bool {
+func (s *Lexer) atDelimiter() bool {
 	if s.delimiter == "" || s.r.p.Offset > len(s.r.s) {
 		return false
 	}
@@ -727,7 +650,7 @@ func (s *Scanner) atDelimiter() bool {
 // incIdentChars consumes identifier characters. When a custom delimiter is
 // active it stops before the delimiter so that a delimiter glued to the end of
 // an identifier (e.g. `end$$`) is still recognized.
-func (s *Scanner) incIdentChars() {
+func (s *Lexer) incIdentChars() {
 	for {
 		if s.atDelimiter() {
 			return
@@ -743,7 +666,7 @@ func (s *Scanner) incIdentChars() {
 	}
 }
 
-func scanIdentifierOrString(s *Scanner) (tok int, lit string) {
+func scanIdentifierOrString(s *Lexer) (tok int, lit string) {
 	ch1 := s.r.peek()
 	switch ch1 {
 	case '\'', '"':
@@ -766,7 +689,7 @@ var (
 	quotedIdentifier = -identifierToken
 )
 
-func scanQuotedIdent(s *Scanner) (tok int, pos Pos, lit string) {
+func scanQuotedIdent(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	s.r.inc()
 	s.buf.Reset()
@@ -789,7 +712,7 @@ func scanQuotedIdent(s *Scanner) (tok int, pos Pos, lit string) {
 	}
 }
 
-func startString(s *Scanner) (tok int, pos Pos, lit string) {
+func startString(s *Lexer) (tok int, pos Pos, lit string) {
 	return s.scanString()
 }
 
@@ -836,11 +759,11 @@ func (mb *lazyBuf) data() string {
 // doubleQuotedIdentifier reports whether a string token closed by ending is
 // re-scanned as an identifier: identifiers carry no escape sequences, so a
 // backslash inside them must stay literal.
-func (s *Scanner) doubleQuotedIdentifier(ending rune) bool {
+func (s *Lexer) doubleQuotedIdentifier(ending rune) bool {
 	return ending == '"' && s.sqlMode.HasANSIQuotesMode()
 }
 
-func (s *Scanner) scanString() (tok int, pos Pos, lit string) {
+func (s *Lexer) scanString() (tok int, pos Pos, lit string) {
 	tok, pos = stringLiteralToken, s.r.pos()
 	mb := lazyBuf{false, &s.r, &s.buf, &pos}
 	ending := s.r.readByte()
@@ -874,12 +797,12 @@ func (s *Scanner) scanString() (tok int, pos Pos, lit string) {
 
 // appendUnterminated records truncated input for every scanner that would
 // otherwise turn the error token into EOF.
-func (s *Scanner) appendUnterminated(pos Pos) {
+func (s *Lexer) appendUnterminated(pos Pos) {
 	s.errs = append(s.errs, ParseErrorWith(s.r.data(&pos), s.r.p.Line))
 }
 
 // handleEscape handles the case in scanString when previous char is '\'.
-func handleEscape(s *Scanner) rune {
+func handleEscape(s *Lexer) rune {
 	s.r.inc()
 	ch0 := s.r.peek()
 	/*
@@ -906,7 +829,7 @@ func handleEscape(s *Scanner) rune {
 	return ch0
 }
 
-func startWithNumber(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithNumber(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	tok = integerLiteralToken
 	ch0 := s.r.readByte()
@@ -966,7 +889,7 @@ func startWithNumber(s *Scanner) (tok int, pos Pos, lit string) {
 	return
 }
 
-func startWithDot(s *Scanner) (tok int, pos Pos, lit string) {
+func startWithDot(s *Lexer) (tok int, pos Pos, lit string) {
 	pos = s.r.pos()
 	if strings.HasPrefix(s.r.s[pos.Offset:], "..") {
 		s.r.incN(2)
@@ -986,13 +909,13 @@ func startWithDot(s *Scanner) (tok int, pos Pos, lit string) {
 	return
 }
 
-func (s *Scanner) scanOct() {
+func (s *Lexer) scanOct() {
 	s.r.incAsLongAs(func(ch rune) bool {
 		return ch >= '0' && ch <= '7'
 	})
 }
 
-func (s *Scanner) scanHex() {
+func (s *Lexer) scanHex() {
 	s.r.incAsLongAs(func(ch rune) bool {
 		return ch >= '0' && ch <= '9' ||
 			ch >= 'a' && ch <= 'f' ||
@@ -1000,13 +923,13 @@ func (s *Scanner) scanHex() {
 	})
 }
 
-func (s *Scanner) scanBit() {
+func (s *Lexer) scanBit() {
 	s.r.incAsLongAs(func(ch rune) bool {
 		return ch == '0' || ch == '1'
 	})
 }
 
-func (s *Scanner) scanFloat(beg *Pos) (tok int, pos Pos, lit string) {
+func (s *Lexer) scanFloat(beg *Pos) (tok int, pos Pos, lit string) {
 	s.r.p = *beg
 	// float = D1 . D2 e D3
 	s.scanDigits()
@@ -1037,7 +960,7 @@ func (s *Scanner) scanFloat(beg *Pos) (tok int, pos Pos, lit string) {
 	return
 }
 
-func (s *Scanner) scanDigits() string {
+func (s *Lexer) scanDigits() string {
 	pos := s.r.pos()
 	s.r.incAsLongAs(isDigit)
 	return s.r.data(&pos)

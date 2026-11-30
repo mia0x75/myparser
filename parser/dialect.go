@@ -856,7 +856,7 @@ func (v *DialectCompatibilityVisitor) analyzeSource() {
 }
 
 func tokenizeDialectSourceForTarget(source string, mode mysql.SQLMode, target Dialect) []dialectSourceToken {
-	var scanner Scanner
+	var scanner Lexer
 	scanner.SetSQLMode(mode)
 	scanner.target = target
 	scanner.reset(source)
@@ -911,12 +911,12 @@ func dialectLineIndex(starts []int, offset int) int {
 	return lineIndex
 }
 
-func dialectScannerOffset(scanner *Scanner) int {
+func dialectScannerOffset(scanner *Lexer) int {
 	switch special := scanner.specialComment.(type) {
 	case *mysqlSpecificCodeScanner:
-		return special.Offset + dialectScannerOffset(special.Scanner)
+		return special.Offset + dialectScannerOffset(special.Lexer)
 	case *optimizerHintScanner:
-		return special.Offset + dialectScannerOffset(special.Scanner)
+		return special.Offset + dialectScannerOffset(special.Lexer)
 	default:
 		return scanner.r.p.Offset
 	}

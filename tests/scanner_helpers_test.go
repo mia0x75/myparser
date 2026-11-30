@@ -10,12 +10,6 @@ import (
 	parserpkg "github.com/mia0x75/myparser/parser"
 )
 
-// Type inference lets callers invoke Lex without naming its private argument type.
-func nextScannerToken[T any](lex func(*T) int) int {
-	var value T
-	return lex(&value)
-}
-
 func scannerExpression(t *testing.T, raw string, mode mysql.SQLMode) (ast.ExprNode, string) {
 	t.Helper()
 	p := parserpkg.New()

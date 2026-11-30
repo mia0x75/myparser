@@ -13,7 +13,7 @@ import (
 type parseState struct {
 	result     []ast.StmtNode
 	src        string
-	lexer      Scanner
+	lexer      scanner
 	joinGroups map[*ast.JoinExpr]bool
 	paramIndex int
 }
@@ -34,7 +34,7 @@ func appendStatement(lex yyLexer, statements []ast.StmtNode, node ast.Node, _ lo
 		return statements
 	}
 	// Statement actions already carry precise dialect spans; keep them intact.
-	stmt.SetText(lex.(*Scanner).stmtText())
+	stmt.SetText(lex.(*scanner).stmtText())
 	yyGetParser(lex).paramIndex = 0
 	return append(statements, stmt)
 }

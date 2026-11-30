@@ -11,10 +11,10 @@ import (
 
 func TestScannerPublicDiagnosticsAndInheritance(t *testing.T) {
 	source := strings.Repeat("a", 4096)
-	scanner := parser.NewScanner(source)
+	scanner := parser.NewLexer(source)
 	scanner.SetSQLMode(mysql.ModeANSIQuotes)
 	scanner.EnableWindowFunc(true)
-	if nextScannerToken(scanner.Lex) != identifierToken {
+	if scanner.NextToken().Kind != identifierToken {
 		t.Fatal("large identifier did not scan")
 	}
 	problem := scanner.Errorf("MOCK_ERROR")
@@ -27,12 +27,12 @@ func TestScannerPublicDiagnosticsAndInheritance(t *testing.T) {
 	if len(warns) != 0 || len(errs) != 1 || !errors.Is(errs[0], problem) {
 		t.Fatalf("public diagnostics warnings=%v errors=%v", warns, errs)
 	}
-	child := scanner.InheritScanner(`"name"`)
-	if child.GetSQLMode() != mysql.ModeANSIQuotes || nextScannerToken(child.Lex) != identifierToken {
+	child := scanner.InheritLexer(`"name"`)
+	if child.GetSQLMode() != mysql.ModeANSIQuotes || child.NextToken().Kind != identifierToken {
 		t.Fatal("inherited scanner lost ANSI identifier mode")
 	}
-	window := scanner.InheritScanner("ROW_NUMBER")
-	if nextScannerToken(window.Lex) != windowFunctionTokens["ROW_NUMBER"] {
+	window := scanner.InheritLexer("ROW_NUMBER")
+	if window.NextToken().Kind != windowFunctionTokens["ROW_NUMBER"] {
 		t.Fatal("inherited scanner lost window-function mode")
 	}
 	if warnings, errors := child.Errors(); len(warnings) != 0 || len(errors) != 0 {

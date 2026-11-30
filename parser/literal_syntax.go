@@ -127,7 +127,7 @@ func numericLiteral(l yyLexer, value interface{}, span loc.Span) *ast.LiteralExp
 	return syntaxLiteral(l, kind, text, span)
 }
 
-func toInt(l *Scanner, lval *yySymType, str string) int {
+func toInt(l *Lexer, lval *yySymType, str string) int {
 	n, err := strconv.ParseUint(str, 10, 64)
 	if err != nil {
 		e := err.(*strconv.NumError)
@@ -149,7 +149,7 @@ func toInt(l *Scanner, lval *yySymType, str string) int {
 	return integerLiteralToken
 }
 
-func toDecimal(l *Scanner, lval *yySymType, str string) int {
+func toDecimal(l *Lexer, lval *yySymType, str string) int {
 	dec, err := driver.NewDecimal(str)
 	if err != nil {
 		if sqlErr, ok := err.(*mysql.SQLError); ok && sqlErr.Code == mysql.ErrTruncatedWrongValue {
@@ -163,7 +163,7 @@ func toDecimal(l *Scanner, lval *yySymType, str string) int {
 	return decimalLiteralToken
 }
 
-func toFloat(l *Scanner, lval *yySymType, str string) int {
+func toFloat(l *Lexer, lval *yySymType, str string) int {
 	n, err := strconv.ParseFloat(str, 64)
 	if err != nil {
 		l.AppendError(mysql.NewErr(mysql.ErrIllegalValueForType, "double", str))
@@ -175,7 +175,7 @@ func toFloat(l *Scanner, lval *yySymType, str string) int {
 }
 
 // See https://dev.mysql.com/doc/refman/5.7/en/hexadecimal-literals.html
-func toHex(l *Scanner, lval *yySymType, str string) int {
+func toHex(l *Lexer, lval *yySymType, str string) int {
 	h, err := driver.NewHexLiteral(str)
 	if err != nil {
 		l.AppendError(l.Errorf("hex literal: %v", err))
@@ -186,7 +186,7 @@ func toHex(l *Scanner, lval *yySymType, str string) int {
 }
 
 // See https://dev.mysql.com/doc/refman/5.7/en/bit-type.html
-func toBit(l *Scanner, lval *yySymType, str string) int {
+func toBit(l *Lexer, lval *yySymType, str string) int {
 	b, err := driver.NewBitLiteral(str)
 	if err != nil {
 		l.AppendError(l.Errorf("bit literal: %v", err))
