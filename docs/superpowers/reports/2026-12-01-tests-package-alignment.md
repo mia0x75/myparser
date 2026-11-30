@@ -63,6 +63,29 @@
 汇总：`aligned` 38 项；`aligned-with-dialect-assertions` 12 项；`dialect-only/name-collision` 5 项。逐函数体审阅未发现需要统一 SQL 或新增/修改共同断言的真实漂移，因此 Task 2 不修改测试源码；所有测试名、输入、断言和 benchmark workload 均保留。
 
 审阅结论：共同契约继续由 parserkit core/公开行为成对核对；方言 wrapper、引号/参数、维护语法、导入语法和性能 API 差异留在各仓，并以 disposition 记录。
+## Task 3：单侧测试、helper 与 fixture 分类
+
+Task 3 对基线中的 689 个单侧入口、测试 helper family 和 227 个 PG fixture 做了职责审计。完整逐入口/逐 helper/逐 fixture 分类在 JSON 的 `task3_classification` 中；以下为摘要。
+
+| 对象 | myparser | pgparser |
+|---|---:|---:|
+| 单侧入口 / `dialect-specific` | 122 | 97 |
+| 单侧入口 / `legacy/regression corpus` | 105 | 32 |
+| 单侧入口 / `parserkit/AST boundary` | 204 | 129 |
+| 单侧入口 / `unexplained candidate` | 0 | 0 |
+| helper family / `dialect-specific` | 7 | 3 |
+| helper family / `legacy/regression corpus` | 1 | 2 |
+| helper family / `parserkit/AST boundary` | 19 | 4 |
+| helper family / `unexplained candidate` | 0 | 0 |
+| fixture / `dialect-specific` | — | 1 |
+| fixture / `legacy/regression corpus` | — | 226 |
+
+分类规则：方言语法/关键字/AST wrapper/API 归 `dialect-specific`；历史回归、known-failures 和 fuzz/corpus 归 `legacy/regression corpus`；公共 parserkit 适配、AST/restore/span/visitor/lifecycle 边界归 `parserkit/AST boundary`；只有无法判断职责的才归 `unexplained candidate`。本次 `unexplained candidate` 为 0。
+
+非 SQL fixture 已逐项检查：`keyword_contract.tsv` 保持 PostgreSQL 方言分类；`known_failures.txt` 和 fuzz seed 保持 corpus 分类；没有路径引用更新，227 项路径/字节/哈希均保留。未发现应移动或改名的条目，因此 `moves` 为空。
+
+入口集合重扫结果：没有测试源码、fixture 或 helper 路径改动；基线入口集合与当前集合完全相同，且 PG fixture SHA-256/字节数完全相同。
+
 ## PostgreSQL fixture 基线
 
 | 类型 | 数量 | 字节数 |
