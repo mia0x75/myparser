@@ -113,3 +113,19 @@ Task 3 对基线中的 689 个单侧入口、测试 helper family 和 227 个 PG
 - The PostgreSQL code graph has incomplete testdata coverage; this inventory comes from tracked source and filesystem reads, not graph completeness.
 
 机器可读完整清单：`docs/superpowers/reports/2026-12-01-tests-package-alignment.json`。本轮不新增常驻 parity checker。
+
+## Task 4：最终双仓验证
+
+最终本地提交：My `189201a3f17144ae1a544c4070ddbca2492b0b68`，PG `9563f89876b77c622f2356feadd46fc9f125d350`。未推送远端。
+
+| 门禁 | myparser | pgparser |
+|---|---|---|
+| `GOWORK=off go build ./...` | 通过 | 通过 |
+| `GOWORK=off go vet ./...` | 通过 | 通过 |
+| `GOWORK=off go test -race -shuffle=on ./...` | 通过 | 通过 |
+| `golangci-lint run ./...` | 0 issues | 0 issues |
+| `git diff --check` | 通过 | 通过 |
+
+最终重扫与 Task 1 基线一致：My 71 个测试文件/486 个入口，PG 53 个测试文件/313 个入口；PG 全部 227 个 fixture 的路径、类型、字节数和 SHA-256 均未变化。测试代码没有被移动或修改。My 工作树干净；PG 仍只有原先七项未暂存文档删除。
+
+最终审阅为作者自审（非独立审阅者）：检查了报告一致性、入口/fixture 守恒、双仓 test diff 和状态；本阶段没有测试源码或 fixture diff，未发现需修复项。完整验证明细见 JSON 的 `task4_final_verification`。
