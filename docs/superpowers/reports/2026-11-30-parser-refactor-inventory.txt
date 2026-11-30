@@ -1,0 +1,2 @@
+myparser: tracked Go files=90; parser files parsed=19; tests files parsed=71; types=37; top-level functions=148; methods=112; const groups=789; const specs=849; test/benchmark/fuzz functions=485; errors=0; status unchanged=true
+pgparser: tracked Go files=75; parser files parsed=22; tests files parsed=53; types=21; top-level functions=195; methods=46; const groups=533; const specs=1084; test/benchmark/fuzz functions=313; errors=0; status unchanged=true

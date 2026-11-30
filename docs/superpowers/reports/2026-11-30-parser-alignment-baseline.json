@@ -1,0 +1,4818 @@
+{
+  "repositories": [
+    {
+      "repository": "myparser",
+      "root": "/tmp/opencode/myparser-parser-package-alignment",
+      "tracked_go_files": 88,
+      "parser_go_files": 18,
+      "tests_go_files": 70,
+      "test_functions": 484,
+      "grammar_sha256": "3d7abb6cbe550b639d703315e68889be8a7f634bd069a094dbeee8f27d095317",
+      "generated_sha256": "06c22be1b0afc5a780af2d7b82285a168d8e3c1349db50b08226db6923ba8d6f",
+      "grammar_action_blocks": 1940,
+      "grammar_rule_terminators": 738,
+      "grammar_skeleton_sha256": "f66508972a39504016ddef24e81a3f2bcea0f1f73b580851b10278ebe4869a05",
+      "grammar_preamble_sha256": "e1e3afc8cbd2011941ddc7ea0b86632d3f69a8144140bb18f7997d7e4880a18e",
+      "exported_api_count": 106,
+      "exported_api": [
+        {
+          "path": "parser/dialect.go",
+          "kind": "defined",
+          "name": "Dialect",
+          "signature": "Dialect uint8"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "defined",
+          "name": "DialectIssueCode",
+          "signature": "DialectIssueCode string"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "struct",
+          "name": "DialectIssue",
+          "signature": "DialectIssue struct {\n\tCode      DialectIssueCode\n\tTarget    Dialect\n\tMessage   string\n\tOffset    int\n\tLength    int\n\tLine      int\n\tColumn    int\n\tHighlight string\n}"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "struct",
+          "name": "DialectCompatibilityError",
+          "signature": "DialectCompatibilityError struct {\n\tIssues []DialectIssue\n}"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "struct",
+          "name": "DialectCompatibilityVisitor",
+          "signature": "DialectCompatibilityVisitor struct {\n\tTarget Dialect\n\tSource string\n\n\tsqlMode     mysql.SQLMode\n\tanalyzed    bool\n\tstmtScanned bool\n\tancestors   []ast.Node\n\ttokens      []dialectSourceToken\n\tissues      []DialectIssue\n\tseen        map[string]struct{}\n\n\tcastJSONCandidates     []dialectSourceToken\n\tcastJSONCursor         int\n\tcastVarcharCandidates  []dialectSourceToken\n\tcastVarcharCursor      int\n\tlogCandidates          []dialectFunctionCandidate\n\tlogCursor              int\n\tlastValueCandidates    []dialectFunctionCandidate\n\tlastValueCursor        int\n\tduplicateCollateTokens []dialectSourceToken\n\tduplicateCollateCursor int\n\tfunctionCandidates     map[string][]dialectFunctionCandidate\n\tfunctionCursors        map[string]int\n}"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "",
+          "name": "NewDialectCompatibilityVisitor",
+          "signature": "func(target Dialect, source string) *DialectCompatibilityVisitor"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "",
+          "name": "CheckDialectCompatibility",
+          "signature": "func(node ast.Node, source string, target Dialect) []DialectIssue"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "",
+          "name": "ValidateDialectCompatibility",
+          "signature": "func(node ast.Node, source string, target Dialect) error"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "Dialect",
+          "name": "String",
+          "signature": "func() string"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "DialectIssue",
+          "name": "Error",
+          "signature": "func() string"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "*DialectCompatibilityError",
+          "name": "Error",
+          "signature": "func() string"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "*DialectCompatibilityVisitor",
+          "name": "SetSQLMode",
+          "signature": "func(mode mysql.SQLMode)"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "*DialectCompatibilityVisitor",
+          "name": "Issues",
+          "signature": "func() []DialectIssue"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "*DialectCompatibilityVisitor",
+          "name": "Enter",
+          "signature": "func(n ast.Node) (ast.Node, bool)"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "*DialectCompatibilityVisitor",
+          "name": "Leave",
+          "signature": "func(n ast.Node) (ast.Node, bool)"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "CheckDialectCompatibility",
+          "signature": "func(node ast.Node, source string, target Dialect) []DialectIssue"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "ParseOneStmtForDialect",
+          "signature": "func(sql string, target Dialect) (ast.StmtNode, error)"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "DialectUnion",
+          "signature": "const DialectUnion Dialect = iota"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "DialectMySQL",
+          "signature": "const DialectMySQL = (inherited iota expression)"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "DialectMariaDB",
+          "signature": "const DialectMariaDB = (inherited iota expression)"
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBMultipleInto",
+          "signature": "const IssueMariaDBMultipleInto DialectIssueCode = \"mariadb.multiple-into\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBNumericIdentifier",
+          "signature": "const IssueMariaDBNumericIdentifier DialectIssueCode = \"mariadb.numeric-identifier\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBCastJSON",
+          "signature": "const IssueMariaDBCastJSON DialectIssueCode = \"mariadb.cast-json\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBValuesRowSyntax",
+          "signature": "const IssueMariaDBValuesRowSyntax DialectIssueCode = \"mariadb.values-row-syntax\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBTypeModifier",
+          "signature": "const IssueMariaDBTypeModifier DialectIssueCode = \"mariadb.type-modifier\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBLastValueArgumentCount",
+          "signature": "const IssueMariaDBLastValueArgumentCount DialectIssueCode = \"mariadb.last-value-argument-count\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBInsertRowAlias",
+          "signature": "const IssueMariaDBInsertRowAlias DialectIssueCode = \"mariadb.insert-row-alias\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLCastVarchar",
+          "signature": "const IssueMySQLCastVarchar DialectIssueCode = \"mysql.cast-varchar\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLValuesRowSyntax",
+          "signature": "const IssueMySQLValuesRowSyntax DialectIssueCode = \"mysql.values-row-syntax\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLLogArgumentCount",
+          "signature": "const IssueMySQLLogArgumentCount DialectIssueCode = \"mysql.log-argument-count\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLLeadingDotSetValue",
+          "signature": "const IssueMySQLLeadingDotSetValue DialectIssueCode = \"mysql.leading-dot-set-value\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLBareSetScope",
+          "signature": "const IssueMySQLBareSetScope DialectIssueCode = \"mysql.bare-set-scope\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLDuplicateCollate",
+          "signature": "const IssueMySQLDuplicateCollate DialectIssueCode = \"mysql.duplicate-collate\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLScalarLastValue",
+          "signature": "const IssueMySQLScalarLastValue DialectIssueCode = \"mysql.scalar-last-value\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLGroupConcatLimit",
+          "signature": "const IssueMySQLGroupConcatLimit DialectIssueCode = \"mysql.group-concat-limit\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLJSONArrayAggClauses",
+          "signature": "const IssueMySQLJSONArrayAggClauses DialectIssueCode = \"mysql.json-arrayagg-clauses\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBJSONArrayAggAll",
+          "signature": "const IssueMariaDBJSONArrayAggAll DialectIssueCode = \"mariadb.json-arrayagg-all\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBJSONArrayAggWindow",
+          "signature": "const IssueMariaDBJSONArrayAggWindow DialectIssueCode = \"mariadb.json-arrayagg-window\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLCastTarget",
+          "signature": "const IssueMySQLCastTarget DialectIssueCode = \"mysql.cast-target\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLValueFunction",
+          "signature": "const IssueMySQLValueFunction DialectIssueCode = \"mysql.value-function\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLFilenameCharset",
+          "signature": "const IssueMySQLFilenameCharset DialectIssueCode = \"mysql.filename-charset\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLMasterStatus",
+          "signature": "const IssueMySQLMasterStatus DialectIssueCode = \"mysql.master-status\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBShowReplicas",
+          "signature": "const IssueMariaDBShowReplicas DialectIssueCode = \"mariadb.show-replicas\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBSerialOption",
+          "signature": "const IssueMariaDBSerialOption DialectIssueCode = \"mariadb.serial-option\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLWindowStringOffset",
+          "signature": "const IssueMySQLWindowStringOffset DialectIssueCode = \"mysql.window-string-offset\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLWindowGroups",
+          "signature": "const IssueMySQLWindowGroups DialectIssueCode = \"mysql.window-groups\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLWindowExclusion",
+          "signature": "const IssueMySQLWindowExclusion DialectIssueCode = \"mysql.window-exclusion\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBWindowGroups",
+          "signature": "const IssueMariaDBWindowGroups DialectIssueCode = \"mariadb.window-groups\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBWindowExclusion",
+          "signature": "const IssueMariaDBWindowExclusion DialectIssueCode = \"mariadb.window-exclusion\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBViewParenthesizedWith",
+          "signature": "const IssueMariaDBViewParenthesizedWith DialectIssueCode = \"mariadb.view-parenthesized-with\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBBuiltinTableName",
+          "signature": "const IssueMariaDBBuiltinTableName DialectIssueCode = \"mariadb.builtin-table-name\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBExpressionIndex",
+          "signature": "const IssueMariaDBExpressionIndex DialectIssueCode = \"mariadb.expression-index\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLPeriod",
+          "signature": "const IssueMySQLPeriod DialectIssueCode = \"mysql.period\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLPartitionKeyword",
+          "signature": "const IssueMySQLPartitionKeyword DialectIssueCode = \"mysql.partition-keyword\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLReturnsRowType",
+          "signature": "const IssueMySQLReturnsRowType DialectIssueCode = \"mysql.returns-row-type\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLBackup",
+          "signature": "const IssueMySQLBackup DialectIssueCode = \"mysql.backup\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLDropForeignKeyIfExists",
+          "signature": "const IssueMySQLDropForeignKeyIfExists DialectIssueCode = \"mysql.drop-foreign-key-if-exists\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLAnalyzeTables",
+          "signature": "const IssueMySQLAnalyzeTables DialectIssueCode = \"mysql.analyze-tables\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLMultiDeleteTail",
+          "signature": "const IssueMySQLMultiDeleteTail DialectIssueCode = \"mysql.multi-delete-tail\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLWindowIdentifier",
+          "signature": "const IssueMySQLWindowIdentifier DialectIssueCode = \"mysql.window-identifier\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBWindowHugeFrameBound",
+          "signature": "const IssueMariaDBWindowHugeFrameBound DialectIssueCode = \"mariadb.window-huge-frame-bound\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLExplainExtended",
+          "signature": "const IssueMySQLExplainExtended DialectIssueCode = \"mysql.explain-extended\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLSetStatement",
+          "signature": "const IssueMySQLSetStatement DialectIssueCode = \"mysql.set-statement\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLExecuteImmediate",
+          "signature": "const IssueMySQLExecuteImmediate DialectIssueCode = \"mysql.execute-immediate\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLCreateOrReplace",
+          "signature": "const IssueMySQLCreateOrReplace DialectIssueCode = \"mysql.create-or-replace\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMariaDBAtTimeZone",
+          "signature": "const IssueMariaDBAtTimeZone DialectIssueCode = \"mariadb.at-time-zone\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLSysdateFunction",
+          "signature": "const IssueMySQLSysdateFunction DialectIssueCode = \"mysql.sysdate-function\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLBeginNotAtomic",
+          "signature": "const IssueMySQLBeginNotAtomic DialectIssueCode = \"mysql.begin-not-atomic\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLCorrelatedWindowInSubq",
+          "signature": "const IssueMySQLCorrelatedWindowInSubq DialectIssueCode = \"mysql.correlated-window-in-subquery\""
+        },
+        {
+          "path": "parser/dialect.go",
+          "kind": "constant",
+          "name": "IssueMySQLRecursiveCteTail",
+          "signature": "const IssueMySQLRecursiveCteTail DialectIssueCode = \"mysql.recursive-cte-tail\""
+        },
+        {
+          "path": "parser/digester.go",
+          "kind": "",
+          "name": "DigestHash",
+          "signature": "func(sql string) (result string)"
+        },
+        {
+          "path": "parser/digester.go",
+          "kind": "",
+          "name": "NormalizeDigest",
+          "signature": "func(sql string) (normalized, digest string)"
+        },
+        {
+          "path": "parser/digester.go",
+          "kind": "",
+          "name": "Normalize",
+          "signature": "func(sql string) (result string)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "struct",
+          "name": "Pos",
+          "signature": "Pos struct {\n\tLine   int\n\tCol    int\n\tOffset int\n}"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "struct",
+          "name": "Scanner",
+          "signature": "Scanner struct {\n\tr   reader\n\tbuf bytes.Buffer\n\n\terrs         []error\n\twarns        []error\n\tstmtStartPos int\n\n\t// For scanning such kind of comment: /*! MySQL-specific code */ or /*+ optimizer hint */\n\tspecialComment specialCommentScanner\n\n\tsqlMode mysql.SQLMode\n\t// target controls executable comments; grammar tokens remain shared.\n\ttarget Dialect\n\n\t// If the lexer should recognize keywords for window function.\n\t// It may break the compatibility when support those keywords,\n\t// because some application may already use them as identifiers.\n\tsupportWindowFunc bool\n\n\t// lastScanOffset indicates last offset returned by scan().\n\t// It's used to substring sql in syntax error message.\n\tlastScanOffset int\n\tlastScanSpan   loc.Span\n\n\t// lastTok is the token kind returned by the previous scan() call.\n\t// The scanner uses it to tell whether a NULL treatment keyword follows a\n\t// function call.\n\tlastTok int\n\n\t// delimiter is the active statement delimiter. It is empty when the\n\t// default \";\" is used. A non-empty value means the input uses a custom\n\t// delimiter set by a `DELIMITER` command (see consumeDelimiterCommand).\n\tdelimiter string\n\n\t// stmtStart reports whether the scanner is positioned at the start of a\n\t// statement. It is used to only recognize the `DELIMITER` client command\n\t// at statement boundaries.\n\tstmtStart bool\n\n\t// Replication integer options read numeric tokens without first evaluating\n\t// their fractions or exponents. Heartbeat periods retain normal conversion.\n\treplicationNumbers   bool\n\treplicationHeartbeat bool\n\n\t// parser is the owning parse state, set by Parser.parse before yyParse\n\t// runs. Grammar actions resolve it via yyGetParser to reach parser state.\n\tparser *parseState\n}"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "",
+          "name": "NewScanner",
+          "signature": "func(s string) *Scanner"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "Errors",
+          "signature": "func() (warns []error, errs []error)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "Errorf",
+          "signature": "func(format string, a ...interface{}) (err error)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "AppendError",
+          "signature": "func(err error)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "Error",
+          "signature": "func(msg string)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "Lex",
+          "signature": "func(v *yySymType) int"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "SetSQLMode",
+          "signature": "func(mode mysql.SQLMode)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "GetSQLMode",
+          "signature": "func() mysql.SQLMode"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "EnableWindowFunc",
+          "signature": "func(val bool)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "InheritScanner",
+          "signature": "func(sql string) *Scanner"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "struct",
+          "name": "Parser",
+          "signature": "Parser struct {\n\t// sqlMode must stay the first field: atomic 64-bit access needs the\n\t// 64-bit alignment the runtime only guarantees for the first word.\n\tsqlMode           int64\n\tsupportWindowFunc uint32\n}"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "",
+          "name": "TrimComment",
+          "signature": "func(txt string) string"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "",
+          "name": "New",
+          "signature": "func() *Parser"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "",
+          "name": "ParseErrorWith",
+          "signature": "func(errstr string, lineno int) error"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrSyntax",
+          "signature": "var ErrSyntax = mysql.ClassParser.New(codeErrSyntax, mysql.MySQLErrName[mysql.ErrSyntax])"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrParse",
+          "signature": "var ErrParse = mysql.ClassParser.New(codeErrParse, mysql.MySQLErrName[mysql.ErrParse])"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrUnknownCharacterSet",
+          "signature": "var ErrUnknownCharacterSet = mysql.ClassParser.New(codeErrUnknownCharacterSet, mysql.MySQLErrName[mysql.ErrUnknownCharacterSet])"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrInvalidYearColumnLength",
+          "signature": "var ErrInvalidYearColumnLength = mysql.ClassParser.New(codeErrInvalidYearColumnLength, mysql.MySQLErrName[mysql.ErrInvalidYearColumnLength])"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrWrongArguments",
+          "signature": "var ErrWrongArguments = mysql.ClassParser.New(codeWrongArgument, mysql.MySQLErrName[mysql.ErrWrongArguments])"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrWrongFieldTerminators",
+          "signature": "var ErrWrongFieldTerminators = mysql.ClassParser.New(codeWrongFieldTerminators, mysql.MySQLErrName[mysql.ErrWrongFieldTerminators])"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrTooBigDisplayWidth",
+          "signature": "var ErrTooBigDisplayWidth = mysql.ClassParser.New(codeTooBigDisplayWidth, mysql.MySQLErrName[mysql.ErrTooBigDisplaywidth])"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "SpecFieldPattern",
+          "signature": "var SpecFieldPattern = regexp.MustCompile(`(\\/\\*(?:!|M!)([0-9]{5,6})?|\\*\\/)`)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "Parse",
+          "signature": "func(sql string) ([]ast.StmtNode, error)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "ParseWithWarnings",
+          "signature": "func(sql string) (stmt []ast.StmtNode, warns []error, err error)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "ParseOneStmt",
+          "signature": "func(sql string) (ast.StmtNode, error)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "SetSQLMode",
+          "signature": "func(mode mysql.SQLMode)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "EnableWindowFunc",
+          "signature": "func(val bool)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*queryBoundaryValidator",
+          "name": "Enter",
+          "signature": "func(n ast.Node) (ast.Node, bool)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*queryBoundaryValidator",
+          "name": "Leave",
+          "signature": "func(n ast.Node) (ast.Node, bool)"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "method",
+          "receiver": "*yyParserImpl",
+          "name": "Lookahead",
+          "signature": "func() int"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "method",
+          "receiver": "*yyParserImpl",
+          "name": "Parse",
+          "signature": "func(yylex yyLexer) int"
+        }
+      ]
+    },
+    {
+      "repository": "pgparser",
+      "root": "/tmp/opencode/pgparser-parser-package-alignment",
+      "tracked_go_files": 68,
+      "parser_go_files": 16,
+      "tests_go_files": 52,
+      "test_functions": 312,
+      "grammar_sha256": "8ab5f6913083b89711abc49a0d3127b78bc092c8a2272260a1282d978cbb3e73",
+      "generated_sha256": "3f75d87031e3987bfda22ac7e586737e00ceb7d978cdc6b2f26990be15d617f0",
+      "grammar_action_blocks": 2344,
+      "grammar_rule_terminators": 700,
+      "grammar_skeleton_sha256": "b344a3c4bd6dc40548d74612a83d35f62556c4ce47093b8a27ac7bf52125c7ee",
+      "grammar_preamble_sha256": "0fed6f06c00afd4bdd8194d958e7de230b4afd4fb43c09bd1a39b4fef47b1715",
+      "exported_api_count": 563,
+      "exported_api": [
+        {
+          "path": "parser/keywords.go",
+          "kind": "defined",
+          "name": "KeywordCategory",
+          "signature": "KeywordCategory int"
+        },
+        {
+          "path": "parser/keywords.go",
+          "kind": "struct",
+          "name": "Keyword",
+          "signature": "Keyword struct {\n\tName     string\n\tToken    int\n\tCategory KeywordCategory\n}"
+        },
+        {
+          "path": "parser/keywords.go",
+          "kind": "",
+          "name": "LookupKeyword",
+          "signature": "func(name string) *Keyword"
+        },
+        {
+          "path": "parser/keywords.go",
+          "kind": "variable",
+          "name": "Keywords",
+          "signature": "var Keywords = []Keyword{\n\t{\"abort\", abortKeyword, UnreservedKeyword},\n\t{\"absent\", absentKeyword, UnreservedKeyword},\n\t{\"absolute\", absoluteKeyword, UnreservedKeyword},\n\t{\"access\", accessKeyword, UnreservedKeyword},\n\t{\"action\", actionKeyword, UnreservedKeyword},\n\t{\"add\", addKeyword, UnreservedKeyword},\n\t{\"admin\", adminKeyword, UnreservedKeyword},\n\t{\"after\", afterKeyword, UnreservedKeyword},\n\t{\"aggregate\", aggregateKeyword, UnreservedKeyword},\n\t{\"all\", allKeyword, ReservedKeyword},\n\t{\"also\", alsoKeyword, UnreservedKeyword},\n\t{\"alter\", alterKeyword, UnreservedKeyword},\n\t{\"always\", alwaysKeyword, UnreservedKeyword},\n\t{\"analyse\", analyseKeyword, ReservedKeyword},\n\t{\"analyze\", analyzeKeyword, ReservedKeyword},\n\t{\"and\", andKeyword, ReservedKeyword},\n\t{\"any\", anyKeyword, ReservedKeyword},\n\t{\"array\", arrayKeyword, ReservedKeyword},\n\t{\"as\", asKeyword, ReservedKeyword},\n\t{\"asc\", ascKeyword, ReservedKeyword},\n\t{\"asensitive\", asensitiveKeyword, UnreservedKeyword},\n\t{\"assertion\", assertionKeyword, UnreservedKeyword},\n\t{\"assignment\", assignmentKeyword, UnreservedKeyword},\n\t{\"asymmetric\", asymmetricKeyword, ReservedKeyword},\n\t{\"at\", atKeyword, UnreservedKeyword},\n\t{\"atomic\", atomicKeyword, UnreservedKeyword},\n\t{\"attach\", attachKeyword, UnreservedKeyword},\n\t{\"attribute\", attributeKeyword, UnreservedKeyword},\n\t{\"authorization\", authorizationKeyword, TypeFuncNameKeyword},\n\t{\"backward\", backwardKeyword, UnreservedKeyword},\n\t{\"before\", beforeKeyword, UnreservedKeyword},\n\t{\"begin\", beginKeyword, UnreservedKeyword},\n\t{\"between\", betweenKeyword, ColNameKeyword},\n\t{\"bigint\", bigintKeyword, ColNameKeyword},\n\t{\"binary\", binaryKeyword, TypeFuncNameKeyword},\n\t{\"bit\", bitKeyword, ColNameKeyword},\n\t{\"boolean\", booleanKeyword, ColNameKeyword},\n\t{\"both\", bothKeyword, ReservedKeyword},\n\t{\"breadth\", breadthKeyword, UnreservedKeyword},\n\t{\"by\", byKeyword, UnreservedKeyword},\n\t{\"cache\", cacheKeyword, UnreservedKeyword},\n\t{\"call\", callKeyword, UnreservedKeyword},\n\t{\"called\", calledKeyword, UnreservedKeyword},\n\t{\"cascade\", cascadeKeyword, UnreservedKeyword},\n\t{\"cascaded\", cascadedKeyword, UnreservedKeyword},\n\t{\"case\", caseKeyword, ReservedKeyword},\n\t{\"cast\", castKeyword, ReservedKeyword},\n\t{\"catalog\", catalogKeyword, UnreservedKeyword},\n\t{\"chain\", chainKeyword, UnreservedKeyword},\n\t{\"char\", charKeyword, ColNameKeyword},\n\t{\"character\", characterKeyword, ColNameKeyword},\n\t{\"characteristics\", characteristicsKeyword, UnreservedKeyword},\n\t{\"check\", checkKeyword, ReservedKeyword},\n\t{\"checkpoint\", checkpointKeyword, UnreservedKeyword},\n\t{\"class\", classKeyword, UnreservedKeyword},\n\t{\"close\", closeKeyword, UnreservedKeyword},\n\t{\"cluster\", clusterKeyword, UnreservedKeyword},\n\t{\"coalesce\", coalesceKeyword, ColNameKeyword},\n\t{\"collate\", collateKeyword, ReservedKeyword},\n\t{\"collation\", collationKeyword, TypeFuncNameKeyword},\n\t{\"column\", columnKeyword, ReservedKeyword},\n\t{\"columns\", columnsKeyword, UnreservedKeyword},\n\t{\"comment\", commentKeyword, UnreservedKeyword},\n\t{\"comments\", commentsKeyword, UnreservedKeyword},\n\t{\"commit\", commitKeyword, UnreservedKeyword},\n\t{\"committed\", committedKeyword, UnreservedKeyword},\n\t{\"compression\", compressionKeyword, UnreservedKeyword},\n\t{\"concurrently\", concurrentlyKeyword, TypeFuncNameKeyword},\n\t{\"conditional\", conditionalKeyword, UnreservedKeyword},\n\t{\"configuration\", configurationKeyword, UnreservedKeyword},\n\t{\"conflict\", conflictKeyword, UnreservedKeyword},\n\t{\"connection\", connectionKeyword, UnreservedKeyword},\n\t{\"constraint\", constraintKeyword, ReservedKeyword},\n\t{\"constraints\", constraintsKeyword, UnreservedKeyword},\n\t{\"content\", contentKeyword, UnreservedKeyword},\n\t{\"continue\", continueKeyword, UnreservedKeyword},\n\t{\"conversion\", conversionKeyword, UnreservedKeyword},\n\t{\"copy\", copyKeyword, UnreservedKeyword},\n\t{\"cost\", costKeyword, UnreservedKeyword},\n\t{\"create\", createKeyword, ReservedKeyword},\n\t{\"cross\", crossKeyword, TypeFuncNameKeyword},\n\t{\"csv\", csvKeyword, UnreservedKeyword},\n\t{\"cube\", cubeKeyword, UnreservedKeyword},\n\t{\"current\", currentKeyword, UnreservedKeyword},\n\t{\"current_catalog\", currentCatalogKeyword, ReservedKeyword},\n\t{\"current_date\", currentDateKeyword, ReservedKeyword},\n\t{\"current_role\", currentRoleKeyword, ReservedKeyword},\n\t{\"current_schema\", currentSchemaKeyword, TypeFuncNameKeyword},\n\t{\"current_time\", currentTimeKeyword, ReservedKeyword},\n\t{\"current_timestamp\", currentTimestampKeyword, ReservedKeyword},\n\t{\"current_user\", currentUserKeyword, ReservedKeyword},\n\t{\"cursor\", cursorKeyword, UnreservedKeyword},\n\t{\"cycle\", cycleKeyword, UnreservedKeyword},\n\t{\"data\", dataKeyword, UnreservedKeyword},\n\t{\"database\", databaseKeyword, UnreservedKeyword},\n\t{\"day\", dayKeyword, UnreservedKeyword},\n\t{\"deallocate\", deallocateKeyword, UnreservedKeyword},\n\t{\"dec\", decKeyword, ColNameKeyword},\n\t{\"decimal\", decimalKeyword, ColNameKeyword},\n\t{\"declare\", declareKeyword, UnreservedKeyword},\n\t{\"default\", defaultKeyword, ReservedKeyword},\n\t{\"defaults\", defaultsKeyword, UnreservedKeyword},\n\t{\"deferrable\", deferrableKeyword, ReservedKeyword},\n\t{\"deferred\", deferredKeyword, UnreservedKeyword},\n\t{\"definer\", definerKeyword, UnreservedKeyword},\n\t{\"delete\", deleteKeyword, UnreservedKeyword},\n\t{\"delimiter\", delimiterKeyword, UnreservedKeyword},\n\t{\"delimiters\", delimitersKeyword, UnreservedKeyword},\n\t{\"depends\", dependsKeyword, UnreservedKeyword},\n\t{\"depth\", depthKeyword, UnreservedKeyword},\n\t{\"desc\", descKeyword, ReservedKeyword},\n\t{\"detach\", detachKeyword, UnreservedKeyword},\n\t{\"dictionary\", dictionaryKeyword, UnreservedKeyword},\n\t{\"disable\", disableKeyword, UnreservedKeyword},\n\t{\"discard\", discardKeyword, UnreservedKeyword},\n\t{\"distinct\", distinctKeyword, ReservedKeyword},\n\t{\"do\", doKeyword, ReservedKeyword},\n\t{\"document\", documentKeyword, UnreservedKeyword},\n\t{\"domain\", domainKeyword, UnreservedKeyword},\n\t{\"double\", doubleKeyword, UnreservedKeyword},\n\t{\"drop\", dropKeyword, UnreservedKeyword},\n\t{\"each\", eachKeyword, UnreservedKeyword},\n\t{\"else\", elseKeyword, ReservedKeyword},\n\t{\"empty\", emptyKeyword, UnreservedKeyword},\n\t{\"enable\", enableKeyword, UnreservedKeyword},\n\t{\"encoding\", encodingKeyword, UnreservedKeyword},\n\t{\"encrypted\", encryptedKeyword, UnreservedKeyword},\n\t{\"end\", endKeyword, ReservedKeyword},\n\t{\"enum\", enumKeyword, UnreservedKeyword},\n\t{\"error\", errorKeyword, UnreservedKeyword},\n\t{\"escape\", escapeKeyword, UnreservedKeyword},\n\t{\"event\", eventKeyword, UnreservedKeyword},\n\t{\"except\", exceptKeyword, ReservedKeyword},\n\t{\"exclude\", excludeKeyword, UnreservedKeyword},\n\t{\"excluding\", excludingKeyword, UnreservedKeyword},\n\t{\"exclusive\", exclusiveKeyword, UnreservedKeyword},\n\t{\"execute\", executeKeyword, UnreservedKeyword},\n\t{\"exists\", existsKeyword, ColNameKeyword},\n\t{\"explain\", explainKeyword, UnreservedKeyword},\n\t{\"expression\", expressionKeyword, UnreservedKeyword},\n\t{\"extension\", extensionKeyword, UnreservedKeyword},\n\t{\"external\", externalKeyword, UnreservedKeyword},\n\t{\"extract\", extractKeyword, ColNameKeyword},\n\t{\"false\", falseKeyword, ReservedKeyword},\n\t{\"family\", familyKeyword, UnreservedKeyword},\n\t{\"fetch\", fetchKeyword, ReservedKeyword},\n\t{\"filter\", filterKeyword, UnreservedKeyword},\n\t{\"finalize\", finalizeKeyword, UnreservedKeyword},\n\t{\"first\", firstKeyword, UnreservedKeyword},\n\t{\"float\", floatKeyword, ColNameKeyword},\n\t{\"following\", followingKeyword, UnreservedKeyword},\n\t{\"for\", forKeyword, ReservedKeyword},\n\t{\"force\", forceKeyword, UnreservedKeyword},\n\t{\"foreign\", foreignKeyword, ReservedKeyword},\n\t{\"format\", formatKeyword, UnreservedKeyword},\n\t{\"forward\", forwardKeyword, UnreservedKeyword},\n\t{\"freeze\", freezeKeyword, TypeFuncNameKeyword},\n\t{\"from\", fromKeyword, ReservedKeyword},\n\t{\"full\", fullKeyword, TypeFuncNameKeyword},\n\t{\"function\", functionKeyword, UnreservedKeyword},\n\t{\"functions\", functionsKeyword, UnreservedKeyword},\n\t{\"generated\", generatedKeyword, UnreservedKeyword},\n\t{\"global\", globalKeyword, UnreservedKeyword},\n\t{\"grant\", grantKeyword, ReservedKeyword},\n\t{\"granted\", grantedKeyword, UnreservedKeyword},\n\t{\"greatest\", greatestKeyword, ColNameKeyword},\n\t{\"group\", groupKeyword, ReservedKeyword},\n\t{\"grouping\", groupingKeyword, ColNameKeyword},\n\t{\"groups\", groupsKeyword, UnreservedKeyword},\n\t{\"handler\", handlerKeyword, UnreservedKeyword},\n\t{\"having\", havingKeyword, ReservedKeyword},\n\t{\"header\", headerKeyword, UnreservedKeyword},\n\t{\"hold\", holdKeyword, UnreservedKeyword},\n\t{\"hour\", hourKeyword, UnreservedKeyword},\n\t{\"identity\", identityKeyword, UnreservedKeyword},\n\t{\"if\", ifKeyword, UnreservedKeyword},\n\t{\"ilike\", ilikeKeyword, TypeFuncNameKeyword},\n\t{\"immediate\", immediateKeyword, UnreservedKeyword},\n\t{\"immutable\", immutableKeyword, UnreservedKeyword},\n\t{\"implicit\", implicitKeyword, UnreservedKeyword},\n\t{\"import\", importKeyword, UnreservedKeyword},\n\t{\"in\", inKeyword, ReservedKeyword},\n\t{\"include\", includeKeyword, UnreservedKeyword},\n\t{\"including\", includingKeyword, UnreservedKeyword},\n\t{\"increment\", incrementKeyword, UnreservedKeyword},\n\t{\"indent\", indentKeyword, UnreservedKeyword},\n\t{\"index\", indexKeyword, UnreservedKeyword},\n\t{\"indexes\", indexesKeyword, UnreservedKeyword},\n\t{\"inherit\", inheritKeyword, UnreservedKeyword},\n\t{\"inherits\", inheritsKeyword, UnreservedKeyword},\n\t{\"initially\", initiallyKeyword, ReservedKeyword},\n\t{\"inline\", inlineKeyword, UnreservedKeyword},\n\t{\"inner\", innerKeyword, TypeFuncNameKeyword},\n\t{\"inout\", inoutKeyword, ColNameKeyword},\n\t{\"input\", inputKeyword, UnreservedKeyword},\n\t{\"insensitive\", insensitiveKeyword, UnreservedKeyword},\n\t{\"insert\", insertKeyword, UnreservedKeyword},\n\t{\"instead\", insteadKeyword, UnreservedKeyword},\n\t{\"int\", intKeyword, ColNameKeyword},\n\t{\"integer\", integerKeyword, ColNameKeyword},\n\t{\"intersect\", intersectKeyword, ReservedKeyword},\n\t{\"interval\", intervalKeyword, ColNameKeyword},\n\t{\"into\", intoKeyword, ReservedKeyword},\n\t{\"invoker\", invokerKeyword, UnreservedKeyword},\n\t{\"is\", isKeyword, TypeFuncNameKeyword},\n\t{\"isnull\", isnullKeyword, TypeFuncNameKeyword},\n\t{\"isolation\", isolationKeyword, UnreservedKeyword},\n\t{\"join\", joinKeyword, TypeFuncNameKeyword},\n\t{\"json\", jsonKeyword, ColNameKeyword},\n\t{\"json_array\", jsonArrayKeyword, ColNameKeyword},\n\t{\"json_arrayagg\", jsonArrayAggregateKeyword, ColNameKeyword},\n\t{\"json_exists\", jsonExistsKeyword, ColNameKeyword},\n\t{\"json_object\", jsonObjectKeyword, ColNameKeyword},\n\t{\"json_objectagg\", jsonObjectAggregateKeyword, ColNameKeyword},\n\t{\"json_query\", jsonQueryKeyword, ColNameKeyword},\n\t{\"json_scalar\", jsonScalarKeyword, ColNameKeyword},\n\t{\"json_serialize\", jsonSerializeKeyword, ColNameKeyword},\n\t{\"json_table\", jsonTableKeyword, ColNameKeyword},\n\t{\"json_value\", jsonValueKeyword, ColNameKeyword},\n\t{\"keep\", keepKeyword, UnreservedKeyword},\n\t{\"key\", keyKeyword, UnreservedKeyword},\n\t{\"keys\", keysKeyword, UnreservedKeyword},\n\t{\"label\", labelKeyword, UnreservedKeyword},\n\t{\"language\", languageKeyword, UnreservedKeyword},\n\t{\"large\", largeKeyword, UnreservedKeyword},\n\t{\"last\", lastKeyword, UnreservedKeyword},\n\t{\"lateral\", lateralKeyword, ReservedKeyword},\n\t{\"leading\", leadingKeyword, ReservedKeyword},\n\t{\"leakproof\", leakproofKeyword, UnreservedKeyword},\n\t{\"least\", leastKeyword, ColNameKeyword},\n\t{\"left\", leftKeyword, TypeFuncNameKeyword},\n\t{\"level\", levelKeyword, UnreservedKeyword},\n\t{\"like\", likeKeyword, TypeFuncNameKeyword},\n\t{\"limit\", limitKeyword, ReservedKeyword},\n\t{\"listen\", listenKeyword, UnreservedKeyword},\n\t{\"load\", loadKeyword, UnreservedKeyword},\n\t{\"local\", localKeyword, UnreservedKeyword},\n\t{\"localtime\", localtimeKeyword, ReservedKeyword},\n\t{\"localtimestamp\", localtimestampKeyword, ReservedKeyword},\n\t{\"location\", locationKeyword, UnreservedKeyword},\n\t{\"lock\", lockKeyword, UnreservedKeyword},\n\t{\"locked\", lockedKeyword, UnreservedKeyword},\n\t{\"logged\", loggedKeyword, UnreservedKeyword},\n\t{\"mapping\", mappingKeyword, UnreservedKeyword},\n\t{\"match\", matchKeyword, UnreservedKeyword},\n\t{\"matched\", matchedKeyword, UnreservedKeyword},\n\t{\"materialized\", materializedKeyword, UnreservedKeyword},\n\t{\"maxvalue\", maxvalueKeyword, UnreservedKeyword},\n\t{\"merge\", mergeKeyword, UnreservedKeyword},\n\t{\"merge_action\", mergeActionKeyword, ColNameKeyword},\n\t{\"method\", methodKeyword, UnreservedKeyword},\n\t{\"minute\", minuteKeyword, UnreservedKeyword},\n\t{\"minvalue\", minvalueKeyword, UnreservedKeyword},\n\t{\"mode\", modeKeyword, UnreservedKeyword},\n\t{\"month\", monthKeyword, UnreservedKeyword},\n\t{\"move\", moveKeyword, UnreservedKeyword},\n\t{\"name\", nameKeyword, UnreservedKeyword},\n\t{\"names\", namesKeyword, UnreservedKeyword},\n\t{\"national\", nationalKeyword, ColNameKeyword},\n\t{\"natural\", naturalKeyword, TypeFuncNameKeyword},\n\t{\"nchar\", ncharKeyword, ColNameKeyword},\n\t{\"nested\", nestedKeyword, UnreservedKeyword},\n\t{\"new\", newKeyword, UnreservedKeyword},\n\t{\"next\", nextKeyword, UnreservedKeyword},\n\t{\"nfc\", nfcKeyword, UnreservedKeyword},\n\t{\"nfd\", nfdKeyword, UnreservedKeyword},\n\t{\"nfkc\", nfkcKeyword, UnreservedKeyword},\n\t{\"nfkd\", nfkdKeyword, UnreservedKeyword},\n\t{\"no\", noKeyword, UnreservedKeyword},\n\t{\"none\", noneKeyword, ColNameKeyword},\n\t{\"normalize\", normalizeKeyword, ColNameKeyword},\n\t{\"normalized\", normalizedKeyword, UnreservedKeyword},\n\t{\"not\", notKeyword, ReservedKeyword},\n\t{\"nothing\", nothingKeyword, UnreservedKeyword},\n\t{\"notify\", notifyKeyword, UnreservedKeyword},\n\t{\"notnull\", notnullKeyword, TypeFuncNameKeyword},\n\t{\"nowait\", nowaitKeyword, UnreservedKeyword},\n\t{\"null\", nullKeyword, ReservedKeyword},\n\t{\"nullif\", nullifKeyword, ColNameKeyword},\n\t{\"nulls\", nullsKeyword, UnreservedKeyword},\n\t{\"numeric\", numericKeyword, ColNameKeyword},\n\t{\"object\", objectKeyword, UnreservedKeyword},\n\t{\"of\", ofKeyword, UnreservedKeyword},\n\t{\"off\", offKeyword, UnreservedKeyword},\n\t{\"offset\", offsetKeyword, ReservedKeyword},\n\t{\"oids\", oidsKeyword, UnreservedKeyword},\n\t{\"old\", oldKeyword, UnreservedKeyword},\n\t{\"omit\", omitKeyword, UnreservedKeyword},\n\t{\"on\", onKeyword, ReservedKeyword},\n\t{\"only\", onlyKeyword, ReservedKeyword},\n\t{\"operator\", operatorKeyword, UnreservedKeyword},\n\t{\"option\", optionKeyword, UnreservedKeyword},\n\t{\"options\", optionsKeyword, UnreservedKeyword},\n\t{\"or\", orKeyword, ReservedKeyword},\n\t{\"order\", orderKeyword, ReservedKeyword},\n\t{\"ordinality\", ordinalityKeyword, UnreservedKeyword},\n\t{\"others\", othersKeyword, UnreservedKeyword},\n\t{\"out\", outKeyword, ColNameKeyword},\n\t{\"outer\", outerKeyword, TypeFuncNameKeyword},\n\t{\"over\", overKeyword, UnreservedKeyword},\n\t{\"overlaps\", overlapsKeyword, TypeFuncNameKeyword},\n\t{\"overlay\", overlayKeyword, ColNameKeyword},\n\t{\"overriding\", overridingKeyword, UnreservedKeyword},\n\t{\"owned\", ownedKeyword, UnreservedKeyword},\n\t{\"owner\", ownerKeyword, UnreservedKeyword},\n\t{\"parallel\", parallelKeyword, UnreservedKeyword},\n\t{\"parameter\", parameterKeyword, UnreservedKeyword},\n\t{\"parser\", parserKeyword, UnreservedKeyword},\n\t{\"partial\", partialKeyword, UnreservedKeyword},\n\t{\"partition\", partitionKeyword, UnreservedKeyword},\n\t{\"passing\", passingKeyword, UnreservedKeyword},\n\t{\"password\", passwordKeyword, UnreservedKeyword},\n\t{\"path\", pathKeyword, UnreservedKeyword},\n\t{\"placing\", placingKeyword, ReservedKeyword},\n\t{\"plan\", planKeyword, UnreservedKeyword},\n\t{\"plans\", plansKeyword, UnreservedKeyword},\n\t{\"policy\", policyKeyword, UnreservedKeyword},\n\t{\"position\", positionKeyword, ColNameKeyword},\n\t{\"preceding\", precedingKeyword, UnreservedKeyword},\n\t{\"precision\", precisionKeyword, ColNameKeyword},\n\t{\"prepare\", prepareKeyword, UnreservedKeyword},\n\t{\"prepared\", preparedKeyword, UnreservedKeyword},\n\t{\"preserve\", preserveKeyword, UnreservedKeyword},\n\t{\"primary\", primaryKeyword, ReservedKeyword},\n\t{\"prior\", priorKeyword, UnreservedKeyword},\n\t{\"privileges\", privilegesKeyword, UnreservedKeyword},\n\t{\"procedural\", proceduralKeyword, UnreservedKeyword},\n\t{\"procedure\", procedureKeyword, UnreservedKeyword},\n\t{\"procedures\", proceduresKeyword, UnreservedKeyword},\n\t{\"program\", programKeyword, UnreservedKeyword},\n\t{\"publication\", publicationKeyword, UnreservedKeyword},\n\t{\"quote\", quoteKeyword, UnreservedKeyword},\n\t{\"quotes\", quotesKeyword, UnreservedKeyword},\n\t{\"range\", rangeKeyword, UnreservedKeyword},\n\t{\"read\", readKeyword, UnreservedKeyword},\n\t{\"real\", realKeyword, ColNameKeyword},\n\t{\"reassign\", reassignKeyword, UnreservedKeyword},\n\t{\"recheck\", recheckKeyword, UnreservedKeyword},\n\t{\"recursive\", recursiveKeyword, UnreservedKeyword},\n\t{\"ref\", refKeyword, UnreservedKeyword},\n\t{\"references\", referencesKeyword, ReservedKeyword},\n\t{\"referencing\", referencingKeyword, UnreservedKeyword},\n\t{\"refresh\", refreshKeyword, UnreservedKeyword},\n\t{\"reindex\", reindexKeyword, UnreservedKeyword},\n\t{\"relative\", relativeKeyword, UnreservedKeyword},\n\t{\"release\", releaseKeyword, UnreservedKeyword},\n\t{\"rename\", renameKeyword, UnreservedKeyword},\n\t{\"repeatable\", repeatableKeyword, UnreservedKeyword},\n\t{\"replace\", replaceKeyword, UnreservedKeyword},\n\t{\"replica\", replicaKeyword, UnreservedKeyword},\n\t{\"reset\", resetKeyword, UnreservedKeyword},\n\t{\"resource\", resourceKeyword, UnreservedKeyword},\n\t{\"restart\", restartKeyword, UnreservedKeyword},\n\t{\"restrict\", restrictKeyword, UnreservedKeyword},\n\t{\"return\", returnKeyword, UnreservedKeyword},\n\t{\"returning\", returningKeyword, ReservedKeyword},\n\t{\"returns\", returnsKeyword, UnreservedKeyword},\n\t{\"revoke\", revokeKeyword, UnreservedKeyword},\n\t{\"right\", rightKeyword, TypeFuncNameKeyword},\n\t{\"role\", roleKeyword, UnreservedKeyword},\n\t{\"rollback\", rollbackKeyword, UnreservedKeyword},\n\t{\"rollup\", rollupKeyword, UnreservedKeyword},\n\t{\"routine\", routineKeyword, UnreservedKeyword},\n\t{\"routines\", routinesKeyword, UnreservedKeyword},\n\t{\"row\", rowKeyword, ColNameKeyword},\n\t{\"rows\", rowsKeyword, UnreservedKeyword},\n\t{\"rule\", ruleKeyword, UnreservedKeyword},\n\t{\"savepoint\", savepointKeyword, UnreservedKeyword},\n\t{\"scalar\", scalarKeyword, UnreservedKeyword},\n\t{\"schema\", schemaKeyword, UnreservedKeyword},\n\t{\"schemas\", schemasKeyword, UnreservedKeyword},\n\t{\"scroll\", scrollKeyword, UnreservedKeyword},\n\t{\"search\", searchKeyword, UnreservedKeyword},\n\t{\"second\", secondKeyword, UnreservedKeyword},\n\t{\"security\", securityKeyword, UnreservedKeyword},\n\t{\"select\", selectKeyword, ReservedKeyword},\n\t{\"sequence\", sequenceKeyword, UnreservedKeyword},\n\t{\"sequences\", sequencesKeyword, UnreservedKeyword},\n\t{\"serializable\", serializableKeyword, UnreservedKeyword},\n\t{\"server\", serverKeyword, UnreservedKeyword},\n\t{\"session\", sessionKeyword, UnreservedKeyword},\n\t{\"session_user\", sessionUserKeyword, ReservedKeyword},\n\t{\"set\", setKeyword, UnreservedKeyword},\n\t{\"setof\", setofKeyword, ColNameKeyword},\n\t{\"sets\", setsKeyword, UnreservedKeyword},\n\t{\"share\", shareKeyword, UnreservedKeyword},\n\t{\"show\", showKeyword, UnreservedKeyword},\n\t{\"similar\", similarKeyword, TypeFuncNameKeyword},\n\t{\"simple\", simpleKeyword, UnreservedKeyword},\n\t{\"skip\", skipKeyword, UnreservedKeyword},\n\t{\"smallint\", smallintKeyword, ColNameKeyword},\n\t{\"snapshot\", snapshotKeyword, UnreservedKeyword},\n\t{\"some\", someKeyword, ReservedKeyword},\n\t{\"source\", sourceKeyword, UnreservedKeyword},\n\t{\"sql\", sqlKeyword, UnreservedKeyword},\n\t{\"stable\", stableKeyword, UnreservedKeyword},\n\t{\"standalone\", standaloneKeyword, UnreservedKeyword},\n\t{\"start\", startKeyword, UnreservedKeyword},\n\t{\"statement\", statementKeyword, UnreservedKeyword},\n\t{\"statistics\", statisticsKeyword, UnreservedKeyword},\n\t{\"stdin\", stdinKeyword, UnreservedKeyword},\n\t{\"stdout\", stdoutKeyword, UnreservedKeyword},\n\t{\"storage\", storageKeyword, UnreservedKeyword},\n\t{\"stored\", storedKeyword, UnreservedKeyword},\n\t{\"strict\", strictKeyword, UnreservedKeyword},\n\t{\"string\", stringKeyword, UnreservedKeyword},\n\t{\"strip\", stripKeyword, UnreservedKeyword},\n\t{\"subscription\", subscriptionKeyword, UnreservedKeyword},\n\t{\"substring\", substringKeyword, ColNameKeyword},\n\t{\"support\", supportKeyword, UnreservedKeyword},\n\t{\"symmetric\", symmetricKeyword, ReservedKeyword},\n\t{\"sysid\", sysidKeyword, UnreservedKeyword},\n\t{\"system\", systemKeyword, UnreservedKeyword},\n\t{\"system_user\", systemUserKeyword, ReservedKeyword},\n\t{\"table\", tableKeyword, ReservedKeyword},\n\t{\"tables\", tablesKeyword, UnreservedKeyword},\n\t{\"tablesample\", tablesampleKeyword, TypeFuncNameKeyword},\n\t{\"tablespace\", tablespaceKeyword, UnreservedKeyword},\n\t{\"target\", targetKeyword, UnreservedKeyword},\n\t{\"temp\", tempKeyword, UnreservedKeyword},\n\t{\"template\", templateKeyword, UnreservedKeyword},\n\t{\"temporary\", temporaryKeyword, UnreservedKeyword},\n\t{\"text\", textKeyword, UnreservedKeyword},\n\t{\"then\", thenKeyword, ReservedKeyword},\n\t{\"thread_priority\", threadPriorityKeyword, UnreservedKeyword},\n\t{\"ties\", tiesKeyword, UnreservedKeyword},\n\t{\"time\", timeKeyword, ColNameKeyword},\n\t{\"timestamp\", timestampKeyword, ColNameKeyword},\n\t{\"to\", toKeyword, ReservedKeyword},\n\t{\"trailing\", trailingKeyword, ReservedKeyword},\n\t{\"transaction\", transactionKeyword, UnreservedKeyword},\n\t{\"transform\", transformKeyword, UnreservedKeyword},\n\t{\"treat\", treatKeyword, ColNameKeyword},\n\t{\"trigger\", triggerKeyword, UnreservedKeyword},\n\t{\"trim\", trimKeyword, ColNameKeyword},\n\t{\"true\", trueKeyword, ReservedKeyword},\n\t{\"truncate\", truncateKeyword, UnreservedKeyword},\n\t{\"trusted\", trustedKeyword, UnreservedKeyword},\n\t{\"type\", typeKeyword, UnreservedKeyword},\n\t{\"types\", typesKeyword, UnreservedKeyword},\n\t{\"uescape\", uescapeKeyword, UnreservedKeyword},\n\t{\"unbounded\", unboundedKeyword, UnreservedKeyword},\n\t{\"uncommitted\", uncommittedKeyword, UnreservedKeyword},\n\t{\"unconditional\", unconditionalKeyword, UnreservedKeyword},\n\t{\"unencrypted\", unencryptedKeyword, UnreservedKeyword},\n\t{\"union\", unionKeyword, ReservedKeyword},\n\t{\"unique\", uniqueKeyword, ReservedKeyword},\n\t{\"unknown\", unknownKeyword, UnreservedKeyword},\n\t{\"unlisten\", unlistenKeyword, UnreservedKeyword},\n\t{\"unlogged\", unloggedKeyword, UnreservedKeyword},\n\t{\"until\", untilKeyword, UnreservedKeyword},\n\t{\"update\", updateKeyword, UnreservedKeyword},\n\t{\"user\", userKeyword, ReservedKeyword},\n\t{\"using\", usingKeyword, ReservedKeyword},\n\t{\"vacuum\", vacuumKeyword, UnreservedKeyword},\n\t{\"valid\", validKeyword, UnreservedKeyword},\n\t{\"validate\", validateKeyword, UnreservedKeyword},\n\t{\"validator\", validatorKeyword, UnreservedKeyword},\n\t{\"value\", valueKeyword, UnreservedKeyword},\n\t{\"values\", valuesKeyword, ColNameKeyword},\n\t{\"varchar\", varcharKeyword, ColNameKeyword},\n\t{\"variadic\", variadicKeyword, ReservedKeyword},\n\t{\"varying\", varyingKeyword, UnreservedKeyword},\n\t{\"vcpu\", vcpuKeyword, UnreservedKeyword},\n\t{\"verbose\", verboseKeyword, TypeFuncNameKeyword},\n\t{\"version\", versionKeyword, UnreservedKeyword},\n\t{\"view\", viewKeyword, UnreservedKeyword},\n\t{\"views\", viewsKeyword, UnreservedKeyword},\n\t{\"volatile\", volatileKeyword, UnreservedKeyword},\n\t{\"when\", whenKeyword, ReservedKeyword},\n\t{\"where\", whereKeyword, ReservedKeyword},\n\t{\"whitespace\", whitespaceKeyword, UnreservedKeyword},\n\t{\"window\", windowKeyword, ReservedKeyword},\n\t{\"with\", withKeyword, ReservedKeyword},\n\t{\"within\", withinKeyword, UnreservedKeyword},\n\t{\"without\", withoutKeyword, UnreservedKeyword},\n\t{\"work\", workKeyword, UnreservedKeyword},\n\t{\"wrapper\", wrapperKeyword, UnreservedKeyword},\n\t{\"write\", writeKeyword, UnreservedKeyword},\n\t{\"xml\", xmlKeyword, UnreservedKeyword},\n\t{\"xmlattributes\", xmlAttributesKeyword, ColNameKeyword},\n\t{\"xmlconcat\", xmlConcatenationKeyword, ColNameKeyword},\n\t{\"xmlelement\", xmlElementKeyword, ColNameKeyword},\n\t{\"xmlexists\", xmlExistsKeyword, ColNameKeyword},\n\t{\"xmlforest\", xmlForestKeyword, ColNameKeyword},\n\t{\"xmlnamespaces\", xmlNamespacesKeyword, ColNameKeyword},\n\t{\"xmlparse\", xmlParseKeyword, ColNameKeyword},\n\t{\"xmlpi\", xmlProcessingInstructionKeyword, ColNameKeyword},\n\t{\"xmlroot\", xmlRootKeyword, ColNameKeyword},\n\t{\"xmlserialize\", xmlSerializeKeyword, ColNameKeyword},\n\t{\"xmltable\", xmlTableKeyword, ColNameKeyword},\n\t{\"year\", yearKeyword, UnreservedKeyword},\n\t{\"yes\", yesKeyword, UnreservedKeyword},\n\t{\"zone\", zoneKeyword, UnreservedKeyword},\n}"
+        },
+        {
+          "path": "parser/keywords.go",
+          "kind": "constant",
+          "name": "UnreservedKeyword",
+          "signature": "const UnreservedKeyword KeywordCategory = iota"
+        },
+        {
+          "path": "parser/keywords.go",
+          "kind": "constant",
+          "name": "ColNameKeyword",
+          "signature": "const ColNameKeyword = (inherited iota expression)"
+        },
+        {
+          "path": "parser/keywords.go",
+          "kind": "constant",
+          "name": "TypeFuncNameKeyword",
+          "signature": "const TypeFuncNameKeyword = (inherited iota expression)"
+        },
+        {
+          "path": "parser/keywords.go",
+          "kind": "constant",
+          "name": "ReservedKeyword",
+          "signature": "const ReservedKeyword = (inherited iota expression)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "defined",
+          "name": "LexerState",
+          "signature": "LexerState int"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "struct",
+          "name": "Token",
+          "signature": "Token struct {\n\tType int    // Token type (IDENT, ICONST, keyword token, etc.)\n\tStr  string // String value for identifiers, operators, string literals\n\tIval int64  // Integer value for ICONST\n\tLoc  int    // Byte offset in the source text\n}"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "struct",
+          "name": "Lexer",
+          "signature": "Lexer struct {\n\tinput string // Input SQL text\n\tpos   int    // Current position in input (byte offset)\n\tstart int    // Start position of current token\n\n\t// Reuse the scanned boundary when SQL rules split an operator's suffix.\n\toperatorEnd     int\n\toperatorBodyEnd int\n\n\tstate              LexerState // Current lexer state\n\tstateBeforeStrStop LexerState // State before entering xqs\n\n\t// Literal buffer for building string/identifier values\n\tliteralbuf strings.Builder\n\n\t// Dollar quote delimiter\n\tdolqstart string\n\n\t// Unicode surrogate handling\n\tutf16FirstPart rune\n\n\t// Configuration\n\tStandardConformingStrings bool // If true, backslash is not escape in standard strings\n\tBackslashQuote            int  // 0=off, 1=on, 2=safe_encoding\n\n\t// Error handling\n\tErr error\n\n\t// newlineIdx caches the byte offsets of '\\n' for lineAt, built on first use.\n\tnewlineIdx []int\n}"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "",
+          "name": "NewLexer",
+          "signature": "func(input string) *Lexer"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "method",
+          "receiver": "*Lexer",
+          "name": "NextToken",
+          "signature": "func() Token"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "constant",
+          "name": "BackslashQuoteOff",
+          "signature": "const BackslashQuoteOff = iota"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "constant",
+          "name": "BackslashQuoteOn",
+          "signature": "const BackslashQuoteOn = (inherited iota expression)"
+        },
+        {
+          "path": "parser/lexer.go",
+          "kind": "constant",
+          "name": "BackslashQuoteSafeEncoding",
+          "signature": "const BackslashQuoteSafeEncoding = (inherited iota expression)"
+        },
+        {
+          "path": "parser/lexer_adapter.go",
+          "kind": "struct",
+          "name": "Scanner",
+          "signature": "Scanner struct {\n\tlexer        *Lexer\n\tparser       *parseState\n\terrs         []error\n\tstmtStartPos int\n\n\thaveLookahead    bool\n\tlookaheadToken   Token\n\tlookaheadTokType int\n\tlookaheadSpan    loc.Span\n}"
+        },
+        {
+          "path": "parser/lexer_adapter.go",
+          "kind": "struct",
+          "name": "ParseError",
+          "signature": "ParseError struct {\n\tMessage  string\n\tPosition int\n\tSpan     loc.Span\n}"
+        },
+        {
+          "path": "parser/lexer_adapter.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "Lex",
+          "signature": "func(lval *yySymType) int"
+        },
+        {
+          "path": "parser/lexer_adapter.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "Error",
+          "signature": "func(msg string)"
+        },
+        {
+          "path": "parser/lexer_adapter.go",
+          "kind": "method",
+          "receiver": "*Scanner",
+          "name": "Errors",
+          "signature": "func() []error"
+        },
+        {
+          "path": "parser/lexer_adapter.go",
+          "kind": "method",
+          "receiver": "*ParseError",
+          "name": "Error",
+          "signature": "func() string"
+        },
+        {
+          "path": "parser/lexer_adapter.go",
+          "kind": "method",
+          "receiver": "*ParseError",
+          "name": "Diagnostic",
+          "signature": "func() *diagnostic.Diagnostic"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "struct",
+          "name": "ParseErrors",
+          "signature": "ParseErrors struct {\n\tErrs []error\n}"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "struct",
+          "name": "Parser",
+          "signature": "Parser struct{}"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "",
+          "name": "ParseDiagnostics",
+          "signature": "func(err error) []*diagnostic.Diagnostic"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "",
+          "name": "New",
+          "signature": "func() *Parser"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "",
+          "name": "ParseErrorWith",
+          "signature": "func(errstr string, lineno int) error"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "variable",
+          "name": "ErrSyntax",
+          "signature": "var ErrSyntax = errors.New(\"You have an error in your SQL syntax\")"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*ParseErrors",
+          "name": "Error",
+          "signature": "func() string"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*ParseErrors",
+          "name": "Unwrap",
+          "signature": "func() []error"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "Parse",
+          "signature": "func(sql string) (stmt []ast.StmtNode, err error)"
+        },
+        {
+          "path": "parser/parser.go",
+          "kind": "method",
+          "receiver": "*Parser",
+          "name": "ParseOneStmt",
+          "signature": "func(sql string) (ast.StmtNode, error)"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "struct",
+          "name": "SelectLimit",
+          "signature": "SelectLimit struct {\n\tLimitOffset ast.ExprNode\n\tLimitCount  ast.ExprNode\n\tLimitOption ast.LimitOption\n}"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "struct",
+          "name": "GroupClause",
+          "signature": "GroupClause struct {\n\tDistinct bool\n\tList     *ast.List\n}"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "struct",
+          "name": "KeyAction",
+          "signature": "KeyAction struct {\n\tAction byte\n\tCols   *ast.List\n}"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "struct",
+          "name": "KeyActions",
+          "signature": "KeyActions struct {\n\tUpdateAction *KeyAction\n\tDeleteAction *KeyAction\n}"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "method",
+          "receiver": "*yyParserImpl",
+          "name": "Lookahead",
+          "signature": "func() int"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "method",
+          "receiver": "*yyParserImpl",
+          "name": "Parse",
+          "signature": "func(yylex yyLexer) int"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "ONCONFLICT_NONE",
+          "signature": "const ONCONFLICT_NONE = 0"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "ONCONFLICT_NOTHING",
+          "signature": "const ONCONFLICT_NOTHING = 1"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "ONCONFLICT_UPDATE",
+          "signature": "const ONCONFLICT_UPDATE = 2"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "VIEW_CHECK_OPTION_NONE",
+          "signature": "const VIEW_CHECK_OPTION_NONE = 0"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "VIEW_CHECK_OPTION_LOCAL",
+          "signature": "const VIEW_CHECK_OPTION_LOCAL = 1"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "VIEW_CHECK_OPTION_CASCADED",
+          "signature": "const VIEW_CHECK_OPTION_CASCADED = 2"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "SET_QUANTIFIER_DEFAULT",
+          "signature": "const SET_QUANTIFIER_DEFAULT = int64(0)"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "SET_QUANTIFIER_ALL",
+          "signature": "const SET_QUANTIFIER_ALL = int64(1)"
+        },
+        {
+          "path": "parser/parser_generated.go",
+          "kind": "constant",
+          "name": "SET_QUANTIFIER_DISTINCT",
+          "signature": "const SET_QUANTIFIER_DISTINCT = int64(2)"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ABORT_P",
+          "signature": "const ABORT_P = abortKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ABSENT",
+          "signature": "const ABSENT = absentKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ABSOLUTE_P",
+          "signature": "const ABSOLUTE_P = absoluteKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ACCESS",
+          "signature": "const ACCESS = accessKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ACTION",
+          "signature": "const ACTION = actionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ADD_P",
+          "signature": "const ADD_P = addKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ADMIN",
+          "signature": "const ADMIN = adminKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "AFTER",
+          "signature": "const AFTER = afterKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "AGGREGATE",
+          "signature": "const AGGREGATE = aggregateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ALL",
+          "signature": "const ALL = allKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ALSO",
+          "signature": "const ALSO = alsoKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ALTER",
+          "signature": "const ALTER = alterKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ALWAYS",
+          "signature": "const ALWAYS = alwaysKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ANALYSE",
+          "signature": "const ANALYSE = analyseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ANALYZE",
+          "signature": "const ANALYZE = analyzeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "AND",
+          "signature": "const AND = andKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ANY",
+          "signature": "const ANY = anyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ARRAY",
+          "signature": "const ARRAY = arrayKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "AS",
+          "signature": "const AS = asKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ASC",
+          "signature": "const ASC = ascKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ASENSITIVE",
+          "signature": "const ASENSITIVE = asensitiveKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ASSERTION",
+          "signature": "const ASSERTION = assertionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ASSIGNMENT",
+          "signature": "const ASSIGNMENT = assignmentKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ASYMMETRIC",
+          "signature": "const ASYMMETRIC = asymmetricKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "AT",
+          "signature": "const AT = atKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ATOMIC",
+          "signature": "const ATOMIC = atomicKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ATTACH",
+          "signature": "const ATTACH = attachKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ATTRIBUTE",
+          "signature": "const ATTRIBUTE = attributeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "AUTHORIZATION",
+          "signature": "const AUTHORIZATION = authorizationKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BACKWARD",
+          "signature": "const BACKWARD = backwardKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BEFORE",
+          "signature": "const BEFORE = beforeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BEGIN_P",
+          "signature": "const BEGIN_P = beginKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BETWEEN",
+          "signature": "const BETWEEN = betweenKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BIGINT",
+          "signature": "const BIGINT = bigintKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BINARY",
+          "signature": "const BINARY = binaryKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BIT",
+          "signature": "const BIT = bitKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BOOLEAN_P",
+          "signature": "const BOOLEAN_P = booleanKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BOTH",
+          "signature": "const BOTH = bothKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BREADTH",
+          "signature": "const BREADTH = breadthKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BY",
+          "signature": "const BY = byKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CACHE",
+          "signature": "const CACHE = cacheKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CALL",
+          "signature": "const CALL = callKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CALLED",
+          "signature": "const CALLED = calledKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CASCADE",
+          "signature": "const CASCADE = cascadeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CASCADED",
+          "signature": "const CASCADED = cascadedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CASE",
+          "signature": "const CASE = caseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CAST",
+          "signature": "const CAST = castKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CATALOG_P",
+          "signature": "const CATALOG_P = catalogKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CHAIN",
+          "signature": "const CHAIN = chainKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CHAR_P",
+          "signature": "const CHAR_P = charKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CHARACTER",
+          "signature": "const CHARACTER = characterKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CHARACTERISTICS",
+          "signature": "const CHARACTERISTICS = characteristicsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CHECK",
+          "signature": "const CHECK = checkKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CHECKPOINT",
+          "signature": "const CHECKPOINT = checkpointKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CLASS",
+          "signature": "const CLASS = classKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CLOSE",
+          "signature": "const CLOSE = closeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CLUSTER",
+          "signature": "const CLUSTER = clusterKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COALESCE",
+          "signature": "const COALESCE = coalesceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COLLATE",
+          "signature": "const COLLATE = collateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COLLATION",
+          "signature": "const COLLATION = collationKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COLUMN",
+          "signature": "const COLUMN = columnKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COLUMNS",
+          "signature": "const COLUMNS = columnsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COMMENT",
+          "signature": "const COMMENT = commentKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COMMENTS",
+          "signature": "const COMMENTS = commentsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COMMIT",
+          "signature": "const COMMIT = commitKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COMMITTED",
+          "signature": "const COMMITTED = committedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COMPRESSION",
+          "signature": "const COMPRESSION = compressionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONCURRENTLY",
+          "signature": "const CONCURRENTLY = concurrentlyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONDITIONAL",
+          "signature": "const CONDITIONAL = conditionalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONFIGURATION",
+          "signature": "const CONFIGURATION = configurationKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONFLICT",
+          "signature": "const CONFLICT = conflictKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONNECTION",
+          "signature": "const CONNECTION = connectionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONSTRAINT",
+          "signature": "const CONSTRAINT = constraintKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONSTRAINTS",
+          "signature": "const CONSTRAINTS = constraintsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONTENT_P",
+          "signature": "const CONTENT_P = contentKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONTINUE_P",
+          "signature": "const CONTINUE_P = continueKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CONVERSION_P",
+          "signature": "const CONVERSION_P = conversionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COPY",
+          "signature": "const COPY = copyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COST",
+          "signature": "const COST = costKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CREATE",
+          "signature": "const CREATE = createKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CROSS",
+          "signature": "const CROSS = crossKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CSV",
+          "signature": "const CSV = csvKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CUBE",
+          "signature": "const CUBE = cubeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_P",
+          "signature": "const CURRENT_P = currentKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_CATALOG",
+          "signature": "const CURRENT_CATALOG = currentCatalogKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_DATE",
+          "signature": "const CURRENT_DATE = currentDateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_ROLE",
+          "signature": "const CURRENT_ROLE = currentRoleKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_SCHEMA",
+          "signature": "const CURRENT_SCHEMA = currentSchemaKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_TIME",
+          "signature": "const CURRENT_TIME = currentTimeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_TIMESTAMP",
+          "signature": "const CURRENT_TIMESTAMP = currentTimestampKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURRENT_USER",
+          "signature": "const CURRENT_USER = currentUserKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CURSOR",
+          "signature": "const CURSOR = cursorKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "CYCLE",
+          "signature": "const CYCLE = cycleKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DATA_P",
+          "signature": "const DATA_P = dataKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DATABASE",
+          "signature": "const DATABASE = databaseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DAY_P",
+          "signature": "const DAY_P = dayKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEALLOCATE",
+          "signature": "const DEALLOCATE = deallocateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEC",
+          "signature": "const DEC = decKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DECIMAL_P",
+          "signature": "const DECIMAL_P = decimalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DECLARE",
+          "signature": "const DECLARE = declareKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEFAULT",
+          "signature": "const DEFAULT = defaultKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEFAULTS",
+          "signature": "const DEFAULTS = defaultsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEFERRABLE",
+          "signature": "const DEFERRABLE = deferrableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEFERRED",
+          "signature": "const DEFERRED = deferredKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEFINER",
+          "signature": "const DEFINER = definerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DELETE_P",
+          "signature": "const DELETE_P = deleteKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DELIMITER",
+          "signature": "const DELIMITER = delimiterKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DELIMITERS",
+          "signature": "const DELIMITERS = delimitersKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEPENDS",
+          "signature": "const DEPENDS = dependsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DEPTH",
+          "signature": "const DEPTH = depthKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DESC",
+          "signature": "const DESC = descKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DETACH",
+          "signature": "const DETACH = detachKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DICTIONARY",
+          "signature": "const DICTIONARY = dictionaryKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DISABLE_P",
+          "signature": "const DISABLE_P = disableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DISCARD",
+          "signature": "const DISCARD = discardKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DISTINCT",
+          "signature": "const DISTINCT = distinctKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DO",
+          "signature": "const DO = doKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DOCUMENT_P",
+          "signature": "const DOCUMENT_P = documentKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DOMAIN_P",
+          "signature": "const DOMAIN_P = domainKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DOUBLE_P",
+          "signature": "const DOUBLE_P = doubleKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DROP",
+          "signature": "const DROP = dropKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EACH",
+          "signature": "const EACH = eachKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ELSE",
+          "signature": "const ELSE = elseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EMPTY_P",
+          "signature": "const EMPTY_P = emptyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ENABLE_P",
+          "signature": "const ENABLE_P = enableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ENCODING",
+          "signature": "const ENCODING = encodingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ENCRYPTED",
+          "signature": "const ENCRYPTED = encryptedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "END_P",
+          "signature": "const END_P = endKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ENUM_P",
+          "signature": "const ENUM_P = enumKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ERROR_P",
+          "signature": "const ERROR_P = errorKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ESCAPE",
+          "signature": "const ESCAPE = escapeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EVENT",
+          "signature": "const EVENT = eventKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXCEPT",
+          "signature": "const EXCEPT = exceptKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXCLUDE",
+          "signature": "const EXCLUDE = excludeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXCLUDING",
+          "signature": "const EXCLUDING = excludingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXCLUSIVE",
+          "signature": "const EXCLUSIVE = exclusiveKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXECUTE",
+          "signature": "const EXECUTE = executeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXISTS",
+          "signature": "const EXISTS = existsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXPLAIN",
+          "signature": "const EXPLAIN = explainKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXPRESSION",
+          "signature": "const EXPRESSION = expressionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXTENSION",
+          "signature": "const EXTENSION = extensionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXTERNAL",
+          "signature": "const EXTERNAL = externalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EXTRACT",
+          "signature": "const EXTRACT = extractKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FALSE_P",
+          "signature": "const FALSE_P = falseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FAMILY",
+          "signature": "const FAMILY = familyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FETCH",
+          "signature": "const FETCH = fetchKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FILTER",
+          "signature": "const FILTER = filterKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FINALIZE",
+          "signature": "const FINALIZE = finalizeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FIRST_P",
+          "signature": "const FIRST_P = firstKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FLOAT_P",
+          "signature": "const FLOAT_P = floatKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FOLLOWING",
+          "signature": "const FOLLOWING = followingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FOR",
+          "signature": "const FOR = forKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FORCE",
+          "signature": "const FORCE = forceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FOREIGN",
+          "signature": "const FOREIGN = foreignKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FORMAT",
+          "signature": "const FORMAT = formatKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FORWARD",
+          "signature": "const FORWARD = forwardKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FREEZE",
+          "signature": "const FREEZE = freezeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FROM",
+          "signature": "const FROM = fromKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FULL",
+          "signature": "const FULL = fullKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FUNCTION",
+          "signature": "const FUNCTION = functionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FUNCTIONS",
+          "signature": "const FUNCTIONS = functionsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GENERATED",
+          "signature": "const GENERATED = generatedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GLOBAL",
+          "signature": "const GLOBAL = globalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GRANT",
+          "signature": "const GRANT = grantKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GRANTED",
+          "signature": "const GRANTED = grantedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GREATEST",
+          "signature": "const GREATEST = greatestKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GROUP_P",
+          "signature": "const GROUP_P = groupKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GROUPING",
+          "signature": "const GROUPING = groupingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GROUPS",
+          "signature": "const GROUPS = groupsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "HANDLER",
+          "signature": "const HANDLER = handlerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "HAVING",
+          "signature": "const HAVING = havingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "HEADER_P",
+          "signature": "const HEADER_P = headerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "HOLD",
+          "signature": "const HOLD = holdKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "HOUR_P",
+          "signature": "const HOUR_P = hourKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IDENTITY_P",
+          "signature": "const IDENTITY_P = identityKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IF_P",
+          "signature": "const IF_P = ifKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ILIKE",
+          "signature": "const ILIKE = ilikeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IMMEDIATE",
+          "signature": "const IMMEDIATE = immediateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IMMUTABLE",
+          "signature": "const IMMUTABLE = immutableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IMPLICIT_P",
+          "signature": "const IMPLICIT_P = implicitKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IMPORT_P",
+          "signature": "const IMPORT_P = importKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IN_P",
+          "signature": "const IN_P = inKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INCLUDE",
+          "signature": "const INCLUDE = includeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INCLUDING",
+          "signature": "const INCLUDING = includingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INCREMENT",
+          "signature": "const INCREMENT = incrementKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INDENT",
+          "signature": "const INDENT = indentKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INDEX",
+          "signature": "const INDEX = indexKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INDEXES",
+          "signature": "const INDEXES = indexesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INHERIT",
+          "signature": "const INHERIT = inheritKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INHERITS",
+          "signature": "const INHERITS = inheritsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INITIALLY",
+          "signature": "const INITIALLY = initiallyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INLINE_P",
+          "signature": "const INLINE_P = inlineKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INNER_P",
+          "signature": "const INNER_P = innerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INOUT",
+          "signature": "const INOUT = inoutKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INPUT_P",
+          "signature": "const INPUT_P = inputKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INSENSITIVE",
+          "signature": "const INSENSITIVE = insensitiveKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INSERT",
+          "signature": "const INSERT = insertKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INSTEAD",
+          "signature": "const INSTEAD = insteadKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INT_P",
+          "signature": "const INT_P = intKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INTEGER",
+          "signature": "const INTEGER = integerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INTERSECT",
+          "signature": "const INTERSECT = intersectKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INTERVAL",
+          "signature": "const INTERVAL = intervalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INTO",
+          "signature": "const INTO = intoKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "INVOKER",
+          "signature": "const INVOKER = invokerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IS",
+          "signature": "const IS = isKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ISNULL",
+          "signature": "const ISNULL = isnullKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ISOLATION",
+          "signature": "const ISOLATION = isolationKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JOIN",
+          "signature": "const JOIN = joinKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON",
+          "signature": "const JSON = jsonKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_ARRAY",
+          "signature": "const JSON_ARRAY = jsonArrayKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_ARRAYAGG",
+          "signature": "const JSON_ARRAYAGG = jsonArrayAggregateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_EXISTS",
+          "signature": "const JSON_EXISTS = jsonExistsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_OBJECT",
+          "signature": "const JSON_OBJECT = jsonObjectKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_OBJECTAGG",
+          "signature": "const JSON_OBJECTAGG = jsonObjectAggregateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_QUERY",
+          "signature": "const JSON_QUERY = jsonQueryKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_SCALAR",
+          "signature": "const JSON_SCALAR = jsonScalarKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_SERIALIZE",
+          "signature": "const JSON_SERIALIZE = jsonSerializeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_TABLE",
+          "signature": "const JSON_TABLE = jsonTableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "JSON_VALUE",
+          "signature": "const JSON_VALUE = jsonValueKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "KEEP",
+          "signature": "const KEEP = keepKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "KEY",
+          "signature": "const KEY = keyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "KEYS",
+          "signature": "const KEYS = keysKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LABEL",
+          "signature": "const LABEL = labelKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LANGUAGE",
+          "signature": "const LANGUAGE = languageKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LARGE_P",
+          "signature": "const LARGE_P = largeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LAST_P",
+          "signature": "const LAST_P = lastKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LATERAL_P",
+          "signature": "const LATERAL_P = lateralKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LEADING",
+          "signature": "const LEADING = leadingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LEAKPROOF",
+          "signature": "const LEAKPROOF = leakproofKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LEAST",
+          "signature": "const LEAST = leastKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LEFT",
+          "signature": "const LEFT = leftKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LEVEL",
+          "signature": "const LEVEL = levelKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LIKE",
+          "signature": "const LIKE = likeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LIMIT",
+          "signature": "const LIMIT = limitKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LISTEN",
+          "signature": "const LISTEN = listenKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOAD",
+          "signature": "const LOAD = loadKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOCAL",
+          "signature": "const LOCAL = localKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOCALTIME",
+          "signature": "const LOCALTIME = localtimeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOCALTIMESTAMP",
+          "signature": "const LOCALTIMESTAMP = localtimestampKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOCATION",
+          "signature": "const LOCATION = locationKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOCK_P",
+          "signature": "const LOCK_P = lockKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOCKED",
+          "signature": "const LOCKED = lockedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LOGGED",
+          "signature": "const LOGGED = loggedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MAPPING",
+          "signature": "const MAPPING = mappingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MATCH",
+          "signature": "const MATCH = matchKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MATCHED",
+          "signature": "const MATCHED = matchedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MATERIALIZED",
+          "signature": "const MATERIALIZED = materializedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MAXVALUE",
+          "signature": "const MAXVALUE = maxvalueKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MERGE",
+          "signature": "const MERGE = mergeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MERGE_ACTION",
+          "signature": "const MERGE_ACTION = mergeActionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "METHOD",
+          "signature": "const METHOD = methodKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MINUTE_P",
+          "signature": "const MINUTE_P = minuteKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MINVALUE",
+          "signature": "const MINVALUE = minvalueKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MODE",
+          "signature": "const MODE = modeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MONTH_P",
+          "signature": "const MONTH_P = monthKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "MOVE",
+          "signature": "const MOVE = moveKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NAME_P",
+          "signature": "const NAME_P = nameKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NAMES",
+          "signature": "const NAMES = namesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NATIONAL",
+          "signature": "const NATIONAL = nationalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NATURAL",
+          "signature": "const NATURAL = naturalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NCHAR",
+          "signature": "const NCHAR = ncharKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NESTED",
+          "signature": "const NESTED = nestedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NEW",
+          "signature": "const NEW = newKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NEXT",
+          "signature": "const NEXT = nextKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NFC",
+          "signature": "const NFC = nfcKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NFD",
+          "signature": "const NFD = nfdKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NFKC",
+          "signature": "const NFKC = nfkcKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NFKD",
+          "signature": "const NFKD = nfkdKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NO",
+          "signature": "const NO = noKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NONE",
+          "signature": "const NONE = noneKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NORMALIZE",
+          "signature": "const NORMALIZE = normalizeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NORMALIZED",
+          "signature": "const NORMALIZED = normalizedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NOT",
+          "signature": "const NOT = notKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NOTHING",
+          "signature": "const NOTHING = nothingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NOTIFY",
+          "signature": "const NOTIFY = notifyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NOTNULL",
+          "signature": "const NOTNULL = notnullKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NOWAIT",
+          "signature": "const NOWAIT = nowaitKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NULL_P",
+          "signature": "const NULL_P = nullKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NULLIF",
+          "signature": "const NULLIF = nullifKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NULLS_P",
+          "signature": "const NULLS_P = nullsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NUMERIC",
+          "signature": "const NUMERIC = numericKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OBJECT_P",
+          "signature": "const OBJECT_P = objectKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OF",
+          "signature": "const OF = ofKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OFF",
+          "signature": "const OFF = offKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OFFSET",
+          "signature": "const OFFSET = offsetKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OIDS",
+          "signature": "const OIDS = oidsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OLD",
+          "signature": "const OLD = oldKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OMIT",
+          "signature": "const OMIT = omitKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ON",
+          "signature": "const ON = onKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ONLY",
+          "signature": "const ONLY = onlyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OPERATOR",
+          "signature": "const OPERATOR = operatorKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OPTION",
+          "signature": "const OPTION = optionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OPTIONS",
+          "signature": "const OPTIONS = optionsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OR",
+          "signature": "const OR = orKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ORDER",
+          "signature": "const ORDER = orderKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ORDINALITY",
+          "signature": "const ORDINALITY = ordinalityKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OTHERS",
+          "signature": "const OTHERS = othersKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OUT_P",
+          "signature": "const OUT_P = outKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OUTER_P",
+          "signature": "const OUTER_P = outerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OVER",
+          "signature": "const OVER = overKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OVERLAPS",
+          "signature": "const OVERLAPS = overlapsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OVERLAY",
+          "signature": "const OVERLAY = overlayKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OVERRIDING",
+          "signature": "const OVERRIDING = overridingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OWNED",
+          "signature": "const OWNED = ownedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "OWNER",
+          "signature": "const OWNER = ownerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PARALLEL",
+          "signature": "const PARALLEL = parallelKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PARAMETER",
+          "signature": "const PARAMETER = parameterKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PARSER",
+          "signature": "const PARSER = parserKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PARTIAL",
+          "signature": "const PARTIAL = partialKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PARTITION",
+          "signature": "const PARTITION = partitionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PASSING",
+          "signature": "const PASSING = passingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PASSWORD",
+          "signature": "const PASSWORD = passwordKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PATH",
+          "signature": "const PATH = pathKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PLACING",
+          "signature": "const PLACING = placingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PLAN",
+          "signature": "const PLAN = planKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PLANS",
+          "signature": "const PLANS = plansKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "POLICY",
+          "signature": "const POLICY = policyKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "POSITION",
+          "signature": "const POSITION = positionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PRECEDING",
+          "signature": "const PRECEDING = precedingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PRECISION",
+          "signature": "const PRECISION = precisionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PREPARE",
+          "signature": "const PREPARE = prepareKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PREPARED",
+          "signature": "const PREPARED = preparedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PRESERVE",
+          "signature": "const PRESERVE = preserveKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PRIMARY",
+          "signature": "const PRIMARY = primaryKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PRIOR",
+          "signature": "const PRIOR = priorKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PRIVILEGES",
+          "signature": "const PRIVILEGES = privilegesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PROCEDURAL",
+          "signature": "const PROCEDURAL = proceduralKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PROCEDURE",
+          "signature": "const PROCEDURE = procedureKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PROCEDURES",
+          "signature": "const PROCEDURES = proceduresKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PROGRAM",
+          "signature": "const PROGRAM = programKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PUBLICATION",
+          "signature": "const PUBLICATION = publicationKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "QUOTE",
+          "signature": "const QUOTE = quoteKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "QUOTES",
+          "signature": "const QUOTES = quotesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RANGE",
+          "signature": "const RANGE = rangeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "READ",
+          "signature": "const READ = readKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REAL",
+          "signature": "const REAL = realKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REASSIGN",
+          "signature": "const REASSIGN = reassignKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RECHECK",
+          "signature": "const RECHECK = recheckKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RECURSIVE",
+          "signature": "const RECURSIVE = recursiveKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REF_P",
+          "signature": "const REF_P = refKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REFERENCES",
+          "signature": "const REFERENCES = referencesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REFERENCING",
+          "signature": "const REFERENCING = referencingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REFRESH",
+          "signature": "const REFRESH = refreshKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REINDEX",
+          "signature": "const REINDEX = reindexKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RELATIVE_P",
+          "signature": "const RELATIVE_P = relativeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RELEASE",
+          "signature": "const RELEASE = releaseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RENAME",
+          "signature": "const RENAME = renameKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REPEATABLE",
+          "signature": "const REPEATABLE = repeatableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REPLACE",
+          "signature": "const REPLACE = replaceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REPLICA",
+          "signature": "const REPLICA = replicaKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RESET",
+          "signature": "const RESET = resetKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RESOURCE",
+          "signature": "const RESOURCE = resourceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RESTART",
+          "signature": "const RESTART = restartKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RESTRICT",
+          "signature": "const RESTRICT = restrictKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RETURN",
+          "signature": "const RETURN = returnKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RETURNING",
+          "signature": "const RETURNING = returningKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RETURNS",
+          "signature": "const RETURNS = returnsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "REVOKE",
+          "signature": "const REVOKE = revokeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RIGHT",
+          "signature": "const RIGHT = rightKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ROLE",
+          "signature": "const ROLE = roleKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ROLLBACK",
+          "signature": "const ROLLBACK = rollbackKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ROLLUP",
+          "signature": "const ROLLUP = rollupKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ROUTINE",
+          "signature": "const ROUTINE = routineKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ROUTINES",
+          "signature": "const ROUTINES = routinesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ROW",
+          "signature": "const ROW = rowKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ROWS",
+          "signature": "const ROWS = rowsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "RULE",
+          "signature": "const RULE = ruleKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SAVEPOINT",
+          "signature": "const SAVEPOINT = savepointKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SCALAR",
+          "signature": "const SCALAR = scalarKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SCHEMA",
+          "signature": "const SCHEMA = schemaKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SCHEMAS",
+          "signature": "const SCHEMAS = schemasKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SCROLL",
+          "signature": "const SCROLL = scrollKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SEARCH",
+          "signature": "const SEARCH = searchKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SECOND_P",
+          "signature": "const SECOND_P = secondKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SECURITY",
+          "signature": "const SECURITY = securityKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SELECT",
+          "signature": "const SELECT = selectKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SEQUENCE",
+          "signature": "const SEQUENCE = sequenceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SEQUENCES",
+          "signature": "const SEQUENCES = sequencesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SERIALIZABLE",
+          "signature": "const SERIALIZABLE = serializableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SERVER",
+          "signature": "const SERVER = serverKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SESSION",
+          "signature": "const SESSION = sessionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SESSION_USER",
+          "signature": "const SESSION_USER = sessionUserKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SET",
+          "signature": "const SET = setKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SETOF",
+          "signature": "const SETOF = setofKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SETS",
+          "signature": "const SETS = setsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SHARE",
+          "signature": "const SHARE = shareKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SHOW",
+          "signature": "const SHOW = showKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SIMILAR",
+          "signature": "const SIMILAR = similarKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SIMPLE",
+          "signature": "const SIMPLE = simpleKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SKIP",
+          "signature": "const SKIP = skipKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SMALLINT",
+          "signature": "const SMALLINT = smallintKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SNAPSHOT",
+          "signature": "const SNAPSHOT = snapshotKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SOME",
+          "signature": "const SOME = someKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SOURCE",
+          "signature": "const SOURCE = sourceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SQL_P",
+          "signature": "const SQL_P = sqlKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STABLE",
+          "signature": "const STABLE = stableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STANDALONE_P",
+          "signature": "const STANDALONE_P = standaloneKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "START",
+          "signature": "const START = startKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STATEMENT",
+          "signature": "const STATEMENT = statementKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STATISTICS",
+          "signature": "const STATISTICS = statisticsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STDIN",
+          "signature": "const STDIN = stdinKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STDOUT",
+          "signature": "const STDOUT = stdoutKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STORAGE",
+          "signature": "const STORAGE = storageKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STORED",
+          "signature": "const STORED = storedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STRICT_P",
+          "signature": "const STRICT_P = strictKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STRING_P",
+          "signature": "const STRING_P = stringKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "STRIP_P",
+          "signature": "const STRIP_P = stripKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SUBSCRIPTION",
+          "signature": "const SUBSCRIPTION = subscriptionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SUBSTRING",
+          "signature": "const SUBSTRING = substringKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SUPPORT",
+          "signature": "const SUPPORT = supportKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SYMMETRIC",
+          "signature": "const SYMMETRIC = symmetricKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SYSID",
+          "signature": "const SYSID = sysidKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SYSTEM_P",
+          "signature": "const SYSTEM_P = systemKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SYSTEM_USER",
+          "signature": "const SYSTEM_USER = systemUserKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TABLE",
+          "signature": "const TABLE = tableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TABLES",
+          "signature": "const TABLES = tablesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TABLESAMPLE",
+          "signature": "const TABLESAMPLE = tablesampleKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TABLESPACE",
+          "signature": "const TABLESPACE = tablespaceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TARGET",
+          "signature": "const TARGET = targetKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TEMP",
+          "signature": "const TEMP = tempKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TEMPLATE",
+          "signature": "const TEMPLATE = templateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TEMPORARY",
+          "signature": "const TEMPORARY = temporaryKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TEXT_P",
+          "signature": "const TEXT_P = textKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "THEN",
+          "signature": "const THEN = thenKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "THREAD_PRIORITY_P",
+          "signature": "const THREAD_PRIORITY_P = threadPriorityKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TIES",
+          "signature": "const TIES = tiesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TIME",
+          "signature": "const TIME = timeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TIMESTAMP",
+          "signature": "const TIMESTAMP = timestampKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TO",
+          "signature": "const TO = toKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRAILING",
+          "signature": "const TRAILING = trailingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRANSACTION",
+          "signature": "const TRANSACTION = transactionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRANSFORM",
+          "signature": "const TRANSFORM = transformKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TREAT",
+          "signature": "const TREAT = treatKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRIGGER",
+          "signature": "const TRIGGER = triggerKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRIM",
+          "signature": "const TRIM = trimKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRUE_P",
+          "signature": "const TRUE_P = trueKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRUNCATE",
+          "signature": "const TRUNCATE = truncateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TRUSTED",
+          "signature": "const TRUSTED = trustedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TYPE_P",
+          "signature": "const TYPE_P = typeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TYPES_P",
+          "signature": "const TYPES_P = typesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UESCAPE",
+          "signature": "const UESCAPE = uescapeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNBOUNDED",
+          "signature": "const UNBOUNDED = unboundedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNCOMMITTED",
+          "signature": "const UNCOMMITTED = uncommittedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNCONDITIONAL",
+          "signature": "const UNCONDITIONAL = unconditionalKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNENCRYPTED",
+          "signature": "const UNENCRYPTED = unencryptedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNION",
+          "signature": "const UNION = unionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNIQUE",
+          "signature": "const UNIQUE = uniqueKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNKNOWN",
+          "signature": "const UNKNOWN = unknownKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNLISTEN",
+          "signature": "const UNLISTEN = unlistenKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNLOGGED",
+          "signature": "const UNLOGGED = unloggedKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UNTIL",
+          "signature": "const UNTIL = untilKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UPDATE",
+          "signature": "const UPDATE = updateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "USER",
+          "signature": "const USER = userKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "USING",
+          "signature": "const USING = usingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VACUUM",
+          "signature": "const VACUUM = vacuumKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VALID",
+          "signature": "const VALID = validKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VALIDATE",
+          "signature": "const VALIDATE = validateKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VALIDATOR",
+          "signature": "const VALIDATOR = validatorKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VALUE_P",
+          "signature": "const VALUE_P = valueKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VALUES",
+          "signature": "const VALUES = valuesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VARCHAR",
+          "signature": "const VARCHAR = varcharKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VARIADIC",
+          "signature": "const VARIADIC = variadicKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VARYING",
+          "signature": "const VARYING = varyingKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VCPU_P",
+          "signature": "const VCPU_P = vcpuKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VERBOSE",
+          "signature": "const VERBOSE = verboseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VERSION_P",
+          "signature": "const VERSION_P = versionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VIEW",
+          "signature": "const VIEW = viewKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VIEWS",
+          "signature": "const VIEWS = viewsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "VOLATILE",
+          "signature": "const VOLATILE = volatileKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WHEN",
+          "signature": "const WHEN = whenKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WHERE",
+          "signature": "const WHERE = whereKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WHITESPACE_P",
+          "signature": "const WHITESPACE_P = whitespaceKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WINDOW",
+          "signature": "const WINDOW = windowKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WITH",
+          "signature": "const WITH = withKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WITHIN",
+          "signature": "const WITHIN = withinKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WITHOUT",
+          "signature": "const WITHOUT = withoutKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WORK",
+          "signature": "const WORK = workKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WRAPPER",
+          "signature": "const WRAPPER = wrapperKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WRITE",
+          "signature": "const WRITE = writeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XML_P",
+          "signature": "const XML_P = xmlKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLATTRIBUTES",
+          "signature": "const XMLATTRIBUTES = xmlAttributesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLCONCAT",
+          "signature": "const XMLCONCAT = xmlConcatenationKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLELEMENT",
+          "signature": "const XMLELEMENT = xmlElementKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLEXISTS",
+          "signature": "const XMLEXISTS = xmlExistsKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLFOREST",
+          "signature": "const XMLFOREST = xmlForestKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLNAMESPACES",
+          "signature": "const XMLNAMESPACES = xmlNamespacesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLPARSE",
+          "signature": "const XMLPARSE = xmlParseKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLPI",
+          "signature": "const XMLPI = xmlProcessingInstructionKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLROOT",
+          "signature": "const XMLROOT = xmlRootKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLSERIALIZE",
+          "signature": "const XMLSERIALIZE = xmlSerializeKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XMLTABLE",
+          "signature": "const XMLTABLE = xmlTableKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "YEAR_P",
+          "signature": "const YEAR_P = yearKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "YES_P",
+          "signature": "const YES_P = yesKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ZONE",
+          "signature": "const ZONE = zoneKeyword"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "BCONST",
+          "signature": "const BCONST = bitLiteralToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "COLON_EQUALS",
+          "signature": "const COLON_EQUALS = assignmentToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "DOT_DOT",
+          "signature": "const DOT_DOT = rangeDotsToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "EQUALS_GREATER",
+          "signature": "const EQUALS_GREATER = namedArgumentArrowToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FCONST",
+          "signature": "const FCONST = floatLiteralToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "FORMAT_LA",
+          "signature": "const FORMAT_LA = formatLookaheadToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "GREATER_EQUALS",
+          "signature": "const GREATER_EQUALS = greaterEqualToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "ICONST",
+          "signature": "const ICONST = integerLiteralToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "IDENT",
+          "signature": "const IDENT = identifierToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "LESS_EQUALS",
+          "signature": "const LESS_EQUALS = lessEqualToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NOT_EQUALS",
+          "signature": "const NOT_EQUALS = notEqualToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NOT_LA",
+          "signature": "const NOT_LA = notLookaheadToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "NULLS_LA",
+          "signature": "const NULLS_LA = nullsLookaheadToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "Op",
+          "signature": "const Op = operatorToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "PARAM",
+          "signature": "const PARAM = parameterToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "SCONST",
+          "signature": "const SCONST = stringLiteralToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "TYPECAST",
+          "signature": "const TYPECAST = typeCastToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "UMINUS",
+          "signature": "const UMINUS = unaryMinusPrecedence"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WITHOUT_LA",
+          "signature": "const WITHOUT_LA = withoutLookaheadToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "WITH_LA",
+          "signature": "const WITH_LA = withLookaheadToken"
+        },
+        {
+          "path": "parser/token_compat.go",
+          "kind": "constant",
+          "name": "XCONST",
+          "signature": "const XCONST = hexLiteralToken"
+        }
+      ]
+    }
+  ],
+  "pg_helper_migration": [
+    {
+      "helper": "defElemNames",
+      "category": "semantic list inspection",
+      "disposition": "retain; used to inspect option ASTs",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        21944
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {
+        "parser/ast_builder_util.go": [
+          41
+        ]
+      },
+      "my_counterpart": "No direct helper; MySQL options are built from its own grammar value forms.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "hasDefElem",
+      "category": "semantic list inspection",
+      "disposition": "retain; option presence predicate",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        19377,
+        19385,
+        19440,
+        19451,
+        19462
+      ],
+      "grammar_call_count": 5,
+      "go_call_lines": {},
+      "my_counterpart": "No direct helper; MySQL grammar matches its own option productions.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "reindexObjectName",
+      "category": "dialect enum-to-name conversion",
+      "disposition": "retain",
+      "target": "names.go",
+      "grammar_lines": [
+        19437,
+        19459
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "PG-only REINDEX grammar; no MySQL production found.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "mergeWhenClauses",
+      "category": "mechanical list filter",
+      "disposition": "inline; preserve order and nil",
+      "target": "grammar.y",
+      "grammar_lines": [
+        20110
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {},
+      "my_counterpart": "PG MERGE action; My grammar has no MERGE statement production (MERGE token is used as a view algorithm).",
+      "focused_tests": "tests/parser_test.go: TestParseSQLMerge, TestParseSQLMergeStatement",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "alterTableSpecs",
+      "category": "mechanical list filter",
+      "disposition": "inline; preserve order and nil",
+      "target": "grammar.y",
+      "grammar_lines": [
+        3683,
+        3693,
+        3705,
+        3716,
+        3743,
+        3754,
+        3766,
+        3777,
+        3789,
+        3800,
+        3812,
+        3823,
+        10549
+      ],
+      "grammar_call_count": 13,
+      "go_call_lines": {},
+      "my_counterpart": "My `AlterTableStmt` assigns the already-typed `AlterTableSpecList` directly in `grammar.y`.",
+      "focused_tests": "tests/advanced_test.go: TestParseSQLAlterTableSpecsAST, TestParseSQLAlterTableStructuredSpecsAST",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "objectTypeName",
+      "category": "AST enum-to-SQL name conversion",
+      "disposition": "retain",
+      "target": "names.go",
+      "grammar_lines": [
+        19520,
+        19530,
+        19540,
+        19550,
+        19560,
+        19570,
+        19581,
+        19592,
+        19603,
+        19614,
+        19647,
+        19658,
+        19675,
+        19686,
+        19697,
+        19707,
+        19717,
+        19733,
+        19805,
+        19827
+      ],
+      "grammar_call_count": 20,
+      "go_call_lines": {},
+      "my_counterpart": "No equivalent name converter found; PG ObjectType enum is used by PG utility statements.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "commentPtr",
+      "category": "pure string-to-pointer field mapping",
+      "disposition": "inline; preserve empty-string-to-nil",
+      "target": "grammar.y",
+      "grammar_lines": [
+        19522,
+        19532,
+        19542,
+        19552,
+        19562,
+        19573,
+        19584,
+        19595,
+        19606,
+        19617,
+        19628,
+        19639,
+        19650,
+        19667,
+        19678,
+        19689,
+        19699,
+        19709,
+        19725,
+        19735
+      ],
+      "grammar_call_count": 20,
+      "go_call_lines": {},
+      "my_counterpart": "My comment fields are assigned inline; PG COMMENT ON statement has no MySQL counterpart.",
+      "focused_tests": "tests/parser_test.go: TestParseSQLCommentOn; tests/comment_restore_test.go: TestRestoreCommentOperatorSignatures",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "makeIndexColNameList",
+      "category": "AST/list conversion with field defaults",
+      "disposition": "retain; two input node forms and Length=-1",
+      "target": "builder_ddl.go",
+      "grammar_lines": [
+        3111,
+        3270,
+        3331,
+        3420,
+        3429
+      ],
+      "grammar_call_count": 5,
+      "go_call_lines": {},
+      "my_counterpart": "My index AST uses its own index-key grammar/actions; no same helper found.",
+      "focused_tests": "tests/parser_test.go: TestParseSQLCreateIndexOptionsAndDefaults",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "commentNameParts",
+      "category": "recursive comment target/name conversion",
+      "disposition": "retain; catalog qualifier rule",
+      "target": "comment_syntax.go",
+      "grammar_lines": [
+        19521,
+        19531,
+        19541,
+        19551,
+        19561,
+        19571,
+        19582,
+        19593,
+        19604,
+        19615,
+        19627,
+        19638,
+        19649,
+        19676,
+        19687,
+        19698,
+        19708,
+        19734
+      ],
+      "grammar_call_count": 18,
+      "go_call_lines": {
+        "parser/ast_builder_util.go": [
+          215,
+          219,
+          244
+        ],
+        "parser/expression_syntax.go": [
+          252
+        ]
+      },
+      "my_counterpart": "PG COMMENT ON target-name lowering; no MySQL COMMENT ON production.",
+      "focused_tests": "tests/parser_test.go: TestParseSQLCommentOn; tests/comment_restore_test.go: TestRestoreCommentOperatorSignatures",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "commentArgsSuffix",
+      "category": "AST SQL restoration",
+      "disposition": "retain; Restore error behavior",
+      "target": "comment_syntax.go",
+      "grammar_lines": [
+        19572,
+        19583,
+        19594,
+        19605,
+        19616
+      ],
+      "grammar_call_count": 5,
+      "go_call_lines": {},
+      "my_counterpart": "PG COMMENT ON routine signatures; no matching MySQL signature helper.",
+      "focused_tests": "tests/comment_restore_test.go: TestRestoreCommentOperatorSignatures",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "commentNodeString",
+      "category": "AST SQL restoration",
+      "disposition": "retain; Restore error behavior",
+      "target": "comment_syntax.go",
+      "grammar_lines": [
+        19665,
+        19720,
+        19723
+      ],
+      "grammar_call_count": 3,
+      "go_call_lines": {},
+      "my_counterpart": "PG COMMENT ON restore-text helper; no matching MySQL helper.",
+      "focused_tests": "tests/parser_test.go: TestParseSQLCommentOn",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "exprList1",
+      "category": "mechanical singleton list wrapper",
+      "disposition": "inline; preserve nil input",
+      "target": "grammar.y",
+      "grammar_lines": [
+        15469
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; My grammar constructs expression slices inline.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "exprList",
+      "category": "mechanical expression-list wrapper",
+      "disposition": "inline; preserve nil/empty and order",
+      "target": "grammar.y",
+      "grammar_lines": [],
+      "grammar_call_count": 0,
+      "go_call_lines": {
+        "parser/ast_builder_util.go": [
+          365
+        ]
+      },
+      "my_counterpart": "No same helper; My grammar constructs expression slices inline.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "defElems",
+      "category": "mechanical typed list filter",
+      "disposition": "inline; preserve order and nil",
+      "target": "grammar.y",
+      "grammar_lines": [
+        6742,
+        6755,
+        6767,
+        6780,
+        7612,
+        7624,
+        20414,
+        20424,
+        20434
+      ],
+      "grammar_call_count": 9,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; My grammar uses typed option productions and direct slices.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "defElemsToDatabaseOptions",
+      "category": "AST/domain value conversion",
+      "disposition": "retain; option-name/value/default mapping",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        9728,
+        9737
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {
+        "parser/ast_builder_util.go": [
+          524
+        ]
+      },
+      "my_counterpart": "My database option parsing uses its own grammar/AST options, not PG DefElem conversion.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "nodeList",
+      "category": "grammar value-to-List adapter",
+      "disposition": "inline; preserve accepted variants and nil",
+      "target": "grammar.y",
+      "grammar_lines": [
+        10712,
+        16108,
+        16118,
+        16139,
+        16150,
+        16161,
+        16162,
+        16184,
+        18418,
+        18428,
+        20842,
+        20875,
+        23980,
+        23992,
+        24184,
+        24311,
+        24321
+      ],
+      "grammar_call_count": 17,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; My grammar constructs concrete AST list/slice forms inline.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "jsonValueType",
+      "category": "AST enum conversion",
+      "disposition": "inline direct enum cast",
+      "target": "grammar.y",
+      "grammar_lines": [
+        13809,
+        13821
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "No equivalent enum conversion helper found; JSON AST representations differ.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "exprOrNil",
+      "category": "AST expression type filter",
+      "disposition": "retain; unsupported nodes map to nil",
+      "target": "expression_syntax.go",
+      "grammar_lines": [
+        1934,
+        1935,
+        1944,
+        1945,
+        2097,
+        2106,
+        2117,
+        6280,
+        6298
+      ],
+      "grammar_call_count": 9,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; My grammar's expression values are typed directly.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "tableElements",
+      "category": "multi-output typed-list partition",
+      "disposition": "retain; nil and category ordering",
+      "target": "builder_ddl.go",
+      "grammar_lines": [
+        2264,
+        2289,
+        2313,
+        2341,
+        2368
+      ],
+      "grammar_call_count": 5,
+      "go_call_lines": {},
+      "my_counterpart": "My CREATE TABLE action builds the MySQL table AST directly; there is no List partition helper.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "inheritTableNames",
+      "category": "AST node/name conversion",
+      "disposition": "retain; converts RangeVar and String forms",
+      "target": "names.go",
+      "grammar_lines": [
+        2266,
+        2291
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "PG INHERITS syntax; no MySQL inheritance production found.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "viewCheckOption",
+      "category": "AST enum conversion",
+      "disposition": "retain; default-local behavior",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        6515,
+        6539,
+        6622,
+        6706
+      ],
+      "grammar_call_count": 4,
+      "go_call_lines": {},
+      "my_counterpart": "My `ViewCheckOptionOpt` grammar production maps empty/CASCADED/LOCAL inline.",
+      "focused_tests": "tests/ddl_names_test.go: TestConstraintAndViewNameSpelling",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "defElemInt",
+      "category": "AST numeric value extraction",
+      "disposition": "retain; supports Integer and ValueExpr",
+      "target": "expression_syntax.go",
+      "grammar_lines": [],
+      "grammar_call_count": 0,
+      "go_call_lines": {
+        "parser/ast_builder_util.go": [
+          469,
+          472
+        ]
+      },
+      "my_counterpart": "No DefElem equivalent; My has dialect-specific numeric conversion helpers.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "transactionModes",
+      "category": "option-list semantic decoding",
+      "disposition": "retain; case/value/default and pointer semantics",
+      "target": "transaction_syntax.go",
+      "grammar_lines": [
+        7334,
+        7425
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; My transaction syntax/actions have their own option representation.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "explainOptionList",
+      "category": "option-list display conversion",
+      "disposition": "retain; string/integer formatting",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        7513
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {},
+      "my_counterpart": "My EXPLAIN options are interpreted through My-specific grammar/actions.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "inBraces",
+      "category": "query-node mutation/wrapping",
+      "disposition": "retain; node-kind-specific representation",
+      "target": "query_syntax.go",
+      "grammar_lines": [
+        11282,
+        11287
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "My `parenQueryTail` handles its query parentheses representation.",
+      "focused_tests": "tests/grammar_test.go: TestGrammarDisambiguation; full query tests",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "databaseOptions",
+      "category": "single-call forwarding wrapper",
+      "disposition": "inline by calling defElemsToDatabaseOptions directly",
+      "target": "grammar.y",
+      "grammar_lines": [
+        9583,
+        9592
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "My database options are converted in My-specific grammar actions.",
+      "focused_tests": "tests/pg_correctness_test.go: TestRestoreDatabaseOptions",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "truncateOnly",
+      "category": "statement option interpretation",
+      "disposition": "retain; first item only",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        19058
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {},
+      "my_counterpart": "PG TRUNCATE ONLY marker; My `TruncateTableStmt` has its own grammar action and no matching helper.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "dropBehaviorName",
+      "category": "AST enum-to-SQL name conversion",
+      "disposition": "retain; default RESTRICT",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        19056
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; My drop behavior values are assigned by its own productions.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "showStmtType",
+      "category": "keyword alias-to-AST enum conversion",
+      "disposition": "retain; case folding and aliases",
+      "target": "utility_syntax.go",
+      "grammar_lines": [
+        18817
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {},
+      "my_counterpart": "My SHOW target types are assigned by My-specific grammar productions.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "indexIncludeNames",
+      "category": "mechanical typed-list mapping",
+      "disposition": "inline; preserve both input forms/order",
+      "target": "grammar.y",
+      "grammar_lines": [
+        6276,
+        6294
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; PG INCLUDE index names are lowered from PG list nodes, while My index rules use My-specific AST inputs.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "doExprs",
+      "category": "DO option/body semantic conversion",
+      "disposition": "retain; wraps source text in ValueExpr",
+      "target": "do_syntax.go",
+      "grammar_lines": [
+        20346,
+        20350
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "My DO statement takes expressions; PG DO body text has different semantics.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "doLanguage",
+      "category": "DO option extraction",
+      "disposition": "retain; first matching string option",
+      "target": "do_syntax.go",
+      "grammar_lines": [
+        20351
+      ],
+      "grammar_call_count": 1,
+      "go_call_lines": {},
+      "my_counterpart": "PG DO LANGUAGE option has no equivalent in My's expression-based DO statement.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "routineDropTargets",
+      "category": "recursive/list normalization and span repair",
+      "disposition": "retain; nil signature and invalid synthetic spans",
+      "target": "routine_syntax.go",
+      "grammar_lines": [
+        20469,
+        20489,
+        20509,
+        20529,
+        20549,
+        20565
+      ],
+      "grammar_call_count": 6,
+      "go_call_lines": {},
+      "my_counterpart": "PG routine overload/signature adaptation; My uses different DROP routine syntax and AST.",
+      "focused_tests": "tests/grammar_test.go: TestGrammarUnsignedRoutineDrop; tests/ddl_restore_test.go: TestRestoreRoutineDropTargets",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "serverOptions",
+      "category": "AST field mapping over option list",
+      "disposition": "inline; preserve filtering and string-only value",
+      "target": "grammar.y",
+      "grammar_lines": [
+        21784,
+        21796,
+        21843,
+        21861
+      ],
+      "grammar_call_count": 4,
+      "go_call_lines": {},
+      "my_counterpart": "My `ServerOption` grammar constructs its option nodes inline.",
+      "focused_tests": "tests/server_restore_test.go: TestRestoreServerOptionNames",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "resourceGroupVCPU",
+      "category": "resource-group numeric/list decoding",
+      "disposition": "retain; bounds, forms, and uint conversion",
+      "target": "resource_group_syntax.go",
+      "grammar_lines": [
+        24687,
+        24698
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "My `ResourceGroupVCPU` actions use `getUint64FromNUM` inline; same concept, different numeric token model.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "resourceGroupThreadPriority",
+      "category": "resource-group validation/diagnostic",
+      "disposition": "retain; range check and lexer error",
+      "target": "resource_group_syntax.go",
+      "grammar_lines": [
+        24688,
+        24699
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "My `ThreadPriorityOpt` performs its own `getUint64FromNUM`/`Atoi` range check inline.",
+      "focused_tests": "tests/ast_builder_util_test.go: TestResourceGroupThreadPriorityIntegerBounds",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "resourceGroupState",
+      "category": "resource-group value-to-enum conversion",
+      "disposition": "retain; disable/default semantics",
+      "target": "resource_group_syntax.go",
+      "grammar_lines": [
+        24689,
+        24700
+      ],
+      "grammar_call_count": 2,
+      "go_call_lines": {},
+      "my_counterpart": "My `ResourceGroupStateOpt` maps states in grammar; no shared helper.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "exprIntValue",
+      "category": "AST numeric value extraction",
+      "disposition": "retain; signed/unsigned conversions",
+      "target": "expression_syntax.go",
+      "grammar_lines": [],
+      "grammar_call_count": 0,
+      "go_call_lines": {
+        "parser/ast_builder_util.go": [
+          703,
+          704,
+          708,
+          709,
+          730
+        ]
+      },
+      "my_counterpart": "No same helper; PG ValueExpr numeric extraction is AST-specific.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    },
+    {
+      "helper": "resultSetNodeOf",
+      "category": "AST interface type adapter",
+      "disposition": "retain; only TableSource/Join are accepted",
+      "target": "query_syntax.go",
+      "grammar_lines": [
+        12266,
+        12267,
+        12289,
+        12290,
+        12312,
+        12313,
+        12335,
+        12336,
+        12358,
+        12359,
+        20093,
+        20101
+      ],
+      "grammar_call_count": 12,
+      "go_call_lines": {},
+      "my_counterpart": "No same helper; My query/result node representation uses different AST types.",
+      "focused_tests": "full parser package suite; preserve nil/order/default/conversion behavior",
+      "my_same_name_definitions": []
+    }
+  ]
+}

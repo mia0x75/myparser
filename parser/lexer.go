@@ -296,7 +296,7 @@ func (s *Lexer) InheritLexer(sql string) *Lexer {
 
 // NewLexer returns a raw SQL lexer.
 func NewLexer(s string) *Lexer {
-	return &Lexer{r: reader{s: s}}
+	return &Lexer{r: reader{s: s, p: Pos{Line: 1}}, stmtStart: true}
 }
 
 func (s *Lexer) skipWhitespace() rune {
