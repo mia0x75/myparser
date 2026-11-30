@@ -52737,7 +52737,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same UNION ALL workload and benchmark name; parser entry-point API differs only because the dialect packages expose different parse methods."
     },
     {
       "name": "TestJoinSharedCore",
@@ -52807,7 +52811,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same three join inputs and shared join semantics; dialect wrapper/interface assertions differ."
     },
     {
       "name": "TestLexerRawTokenCarriesRawAndSpan",
@@ -52861,7 +52869,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestLimitCommaKeepsOffsetAndCountOrder",
@@ -52911,7 +52923,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "dialect-only/name-collision",
+      "reason": "MySQL comma LIMIT and PostgreSQL OFFSET syntax have different grammar/restore contracts; same name is retained as a documented collision."
     },
     {
       "name": "TestParse",
@@ -52953,7 +52969,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseCommonSelectSemanticFixture",
@@ -52998,7 +53018,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same SELECT round-trip fixture and observable clauses; dialect select wrapper/helpers differ."
     },
     {
       "name": "TestParseDialectImportCore",
@@ -53045,7 +53069,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "dialect-only/name-collision",
+      "reason": "LOAD DATA and COPY are dialect-specific import statements; each side keeps its own public AST assertion."
     },
     {
       "name": "TestParseEmptyStatements",
@@ -53089,7 +53117,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseRecoversAfterError",
@@ -53145,7 +53177,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseResultNotOverwrittenByNextCall",
@@ -53233,7 +53269,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedAlterTableAddColumnCore",
@@ -53285,7 +53325,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedAssignmentCore",
@@ -53331,7 +53375,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedBinaryExpressionCore",
@@ -53409,7 +53457,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCTEOnSetOperation",
@@ -53465,7 +53517,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCaseExpressionCore",
@@ -53517,7 +53573,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCastExpressionCore",
@@ -53563,7 +53623,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same CAST input and shared expression behavior; type field is represented by dialect-specific fields."
     },
     {
       "name": "TestParseSharedCastTypeNameCore",
@@ -53607,7 +53671,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same DECIMAL cast input; MySQL checks parserkit type modifiers while PostgreSQL checks its native type fields."
     },
     {
       "name": "TestParseSharedCollateExpressionCore",
@@ -53653,7 +53721,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedColumnRefCore",
@@ -53711,7 +53783,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCompareSubqueryCore",
@@ -53757,7 +53833,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCreateDatabaseCore",
@@ -53807,7 +53887,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCreateFunctionCore",
@@ -53857,7 +53941,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCreateIndexCore",
@@ -53912,7 +54000,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same CREATE INDEX input and core behavior; index key/name wrappers differ."
     },
     {
       "name": "TestParseSharedCreateSequenceCore",
@@ -53962,7 +54054,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCreateTableAsCore",
@@ -54012,7 +54108,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedCreateTableCore",
@@ -54065,7 +54165,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same CREATE TABLE input; column and constraint wrappers expose dialect-specific fields."
     },
     {
       "name": "TestParseSharedCreateViewCore",
@@ -54115,7 +54219,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedDefaultExpressionCore",
@@ -54166,7 +54274,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "DEFAULT assignment is shared; the MySQL DEFAULT(column) syntax rejection is local to the dialect."
     },
     {
       "name": "TestParseSharedDeleteCore",
@@ -54216,7 +54328,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedExistsSubqueryCore",
@@ -54267,7 +54383,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same EXISTS input; PostgreSQL represents NOT EXISTS as a unary wrapper around the shared EXISTS node."
     },
     {
       "name": "TestParseSharedFunctionCallCore",
@@ -54313,7 +54433,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedGrantCore",
@@ -54373,7 +54497,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same GRANT input; privilege/object wrapper fields differ by dialect."
     },
     {
       "name": "TestParseSharedInsertCore",
@@ -54433,7 +54561,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedLikePredicateCore",
@@ -54481,7 +54613,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedLiteralCore",
@@ -54535,7 +54671,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedMaintenanceCore",
@@ -54608,7 +54748,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "EXPLAIN is shared, while ANALYZE target syntax and AST representation differ."
     },
     {
       "name": "TestParseSharedParameterCore",
@@ -54657,7 +54801,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "dialect-only/name-collision",
+      "reason": "MySQL ? markers and PostgreSQL $n markers differ in grammar, span text, and invalid-subscript behavior."
     },
     {
       "name": "TestParseSharedParenthesesAndScalarSubqueryCore",
@@ -54707,7 +54855,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedPredicateExpressionCore",
@@ -54807,7 +54959,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedPreparedStatementCore",
@@ -54881,7 +55037,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "dialect-only/name-collision",
+      "reason": "PREPARE/EXECUTE syntax and AST fields differ between dialects; common name is retained only for audit traceability."
     },
     {
       "name": "TestParseSharedQueryCore",
@@ -54939,7 +55099,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedQueryTailCore",
@@ -54995,7 +55159,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedRecursiveCTECore",
@@ -55043,7 +55211,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedReturningCore",
@@ -55111,7 +55283,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedRowConstructorCore",
@@ -55157,7 +55333,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedSetOperationCore",
@@ -55229,7 +55409,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedTableConstraintCore",
@@ -55280,7 +55464,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same table-constraint input and shared constraint kinds; constraint wrappers differ."
     },
     {
       "name": "TestParseSharedTransactionCore",
@@ -55348,7 +55536,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedTruthPredicateCore",
@@ -55394,7 +55586,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedUnaryExpressionCore",
@@ -55440,7 +55636,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedUpdateCore",
@@ -55492,7 +55692,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParseSharedWindowCore",
@@ -55552,7 +55756,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned-with-dialect-assertions",
+      "reason": "Same window input and shared window core; PostgreSQL retains additional native visitor/span checks."
     },
     {
       "name": "TestParseUtilityDialectBoundaries",
@@ -55610,7 +55818,11 @@
       ],
       "sql_literals_exact_match": false,
       "assertion_calls_exact_match": false,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "dialect-only/name-collision",
+      "reason": "The negative syntax sets intentionally reject the other dialect utility forms; this is explicitly a dialect boundary."
     },
     {
       "name": "TestParserConcurrentUse",
@@ -55658,7 +55870,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     },
     {
       "name": "TestParserTestsLiveInTestsPackage",
@@ -55692,7 +55908,11 @@
       ],
       "sql_literals_exact_match": true,
       "assertion_calls_exact_match": true,
-      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review"
+      "initial_review_status": "same-name candidate; exact equality is only a triage signal and requires semantic review",
+      "source_reviewed": true,
+      "body_comparison": "reviewed against both tracked source functions; differences are imports, dialect AST fields, or explicitly retained dialect cases",
+      "disposition": "aligned",
+      "reason": "Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings."
     }
   ],
   "myparser_only_entries": [
@@ -95624,5 +95844,28 @@
         "t.Fatalf(\"window core update was lost: outer=%p shared=%p want=%p\", got.OrderBy, got.WindowSpecCore().OrderBy, order)"
       ]
     }
-  ]
+  ],
+  "task2_review": {
+    "reviewed_candidate_count": 55,
+    "dispositions": {
+      "aligned": 38,
+      "aligned-with-dialect-assertions": 12,
+      "dialect-only/name-collision": 5
+    },
+    "test_files_reviewed": [
+      "tests/ddl_core_alignment_test.go",
+      "tests/expression_core_alignment_test.go",
+      "tests/query_core_alignment_test.go",
+      "tests/utility_core_alignment_test.go",
+      "tests/parser_lifecycle_test.go",
+      "tests/parser_test.go",
+      "tests/join_test.go",
+      "tests/lexer_api_alignment_test.go",
+      "tests/package_layout_test.go",
+      "tests/bench_test.go \u003c\u003e tests/parser_bench_test.go"
+    ],
+    "production_changes": false,
+    "test_changes": false,
+    "decision": "No genuine shared-contract drift requiring test edits was found. Existing differences are documented as dialect assertions or dialect-only/name-collision cases; preserve all names, inputs, assertions, and workloads."
+  }
 }

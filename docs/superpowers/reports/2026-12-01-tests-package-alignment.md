@@ -1,116 +1,68 @@
-# tests 包对齐基线
-
-> 捕获时间：`2026-11-30T16:27:40Z`。这是 Task 1 的只读基线；Task 2/3 以配对映射和 fixture 哈希为守恒依据。
-
-## 基线状态
-
-| 项目 | myparser | pgparser |
-|---|---:|---:|
-| HEAD | `0f964fbe7499458aca5e9e774323907361245737` | `9563f89876b77c622f2356feadd46fc9f125d350` |
-| tracked `tests/**/*.go` 文件 | 71 | 53 |
-| Test 入口 | 477 | 305 |
-| Benchmark 入口 | 8 | 7 |
-| Fuzz 入口 | 0 | 1 |
-| Example 入口 | 1 | 0 |
-| 入口总数 | 486 | 313 |
-| tests/testdata 文件 | 0 | 227 |
-
-### 工作树状态
-
-```text
-## main...origin/main [ahead 6]
-?? docs/superpowers/plans/2026-12-01-tests-package-alignment-plan.md
-?? docs/superpowers/specs/2026-11-30-tests-package-alignment-design.md
-```
-
-```text
-## main
- D CHANGELOG.md
- D CODE_OF_CONDUCT.md
- D CONTRIBUTING.md
- D GRAMMAR_ALIGNMENT_BATCHES.md
- D GRAMMAR_RULE_MAPPING.md
- D PARSER_ALIGNMENT_TODO.md
- D SECURITY.md
-```
-
-PG 的以下七项删除在基线中已存在，本轮保持不暂存、不恢复、不改动：`CHANGELOG.md`、`CODE_OF_CONDUCT.md`、`CONTRIBUTING.md`、`GRAMMAR_ALIGNMENT_BATCHES.md`、`GRAMMAR_RULE_MAPPING.md`、`PARSER_ALIGNMENT_TODO.md`、`SECURITY.md`。
-
 ## 成对入口候选
 
-按入口名称得到 `55` 个候选；完整双方路径、声明行、签名、SQL 字面量和静态断言清单见 JSON 的 `same_name_pairs`。精确匹配列只用于筛选，不能替代 Task 2 的语义审阅。
+按入口名称得到 `55` 个候选；完整双方路径、声明行、签名、SQL 字面量、静态断言和逐项 disposition 见 JSON 的 `same_name_pairs`。精确匹配列只用于筛选，不能替代语义审阅。
 
-| 入口 | myparser | pgparser | SQL 字面量完全相同 | 断言调用完全相同 |
-|---|---|---|:---:|:---:|
-| `BenchmarkParseUnionChain` | `tests/bench_test.go:39` | `tests/parser_bench_test.go:46` | 是 | 是 |
-| `TestJoinSharedCore` | `tests/join_test.go:95` | `tests/join_test.go:14` | 是 | 否 |
-| `TestLexerRawTokenCarriesRawAndSpan` | `tests/lexer_api_alignment_test.go:10` | `tests/lexer_api_alignment_test.go:10` | 是 | 是 |
-| `TestLimitCommaKeepsOffsetAndCountOrder` | `tests/query_core_alignment_test.go:368` | `tests/query_core_alignment_test.go:456` | 否 | 是 |
-| `TestParse` | `tests/parser_test.go:13` | `tests/parser_test.go:17` | 是 | 是 |
-| `TestParseCommonSelectSemanticFixture` | `tests/query_core_alignment_test.go:53` | `tests/query_core_alignment_test.go:493` | 是 | 否 |
-| `TestParseDialectImportCore` | `tests/utility_core_alignment_test.go:92` | `tests/utility_core_alignment_test.go:89` | 否 | 否 |
-| `TestParseEmptyStatements` | `tests/parser_lifecycle_test.go:11` | `tests/parser_lifecycle_test.go:120` | 是 | 是 |
-| `TestParseRecoversAfterError` | `tests/parser_lifecycle_test.go:35` | `tests/parser_lifecycle_test.go:144` | 是 | 是 |
-| `TestParseResultNotOverwrittenByNextCall` | `tests/parser_test.go:20` | `tests/parser_test.go:24` | 是 | 是 |
-| `TestParseSharedAlterTableAddColumnCore` | `tests/ddl_core_alignment_test.go:29` | `tests/ddl_core_alignment_test.go:29` | 是 | 是 |
-| `TestParseSharedAssignmentCore` | `tests/query_core_alignment_test.go:287` | `tests/query_core_alignment_test.go:375` | 是 | 是 |
-| `TestParseSharedBinaryExpressionCore` | `tests/expression_core_alignment_test.go:70` | `tests/expression_core_alignment_test.go:67` | 是 | 是 |
-| `TestParseSharedCTEOnSetOperation` | `tests/query_core_alignment_test.go:196` | `tests/query_core_alignment_test.go:182` | 是 | 是 |
-| `TestParseSharedCaseExpressionCore` | `tests/expression_core_alignment_test.go:333` | `tests/expression_core_alignment_test.go:334` | 是 | 是 |
-| `TestParseSharedCastExpressionCore` | `tests/expression_core_alignment_test.go:450` | `tests/expression_core_alignment_test.go:451` | 是 | 是 |
-| `TestParseSharedCastTypeNameCore` | `tests/expression_core_alignment_test.go:468` | `tests/expression_core_alignment_test.go:469` | 是 | 否 |
-| `TestParseSharedCollateExpressionCore` | `tests/expression_core_alignment_test.go:402` | `tests/expression_core_alignment_test.go:403` | 是 | 是 |
-| `TestParseSharedColumnRefCore` | `tests/query_core_alignment_test.go:69` | `tests/query_core_alignment_test.go:55` | 是 | 是 |
-| `TestParseSharedCompareSubqueryCore` | `tests/expression_core_alignment_test.go:278` | `tests/expression_core_alignment_test.go:279` | 是 | 是 |
-| `TestParseSharedCreateDatabaseCore` | `tests/ddl_core_alignment_test.go:84` | `tests/ddl_core_alignment_test.go:72` | 是 | 是 |
-| `TestParseSharedCreateFunctionCore` | `tests/ddl_core_alignment_test.go:108` | `tests/ddl_core_alignment_test.go:96` | 是 | 是 |
-| `TestParseSharedCreateIndexCore` | `tests/ddl_core_alignment_test.go:73` | `tests/ddl_core_alignment_test.go:64` | 否 | 否 |
-| `TestParseSharedCreateSequenceCore` | `tests/ddl_core_alignment_test.go:100` | `tests/ddl_core_alignment_test.go:88` | 是 | 是 |
-| `TestParseSharedCreateTableAsCore` | `tests/ddl_core_alignment_test.go:22` | `tests/ddl_core_alignment_test.go:22` | 是 | 是 |
-| `TestParseSharedCreateTableCore` | `tests/ddl_core_alignment_test.go:9` | `tests/ddl_core_alignment_test.go:9` | 是 | 否 |
-| `TestParseSharedCreateViewCore` | `tests/ddl_core_alignment_test.go:91` | `tests/ddl_core_alignment_test.go:79` | 是 | 是 |
-| `TestParseSharedDefaultExpressionCore` | `tests/expression_core_alignment_test.go:537` | `tests/expression_core_alignment_test.go:528` | 否 | 否 |
-| `TestParseSharedDeleteCore` | `tests/query_core_alignment_test.go:347` | `tests/query_core_alignment_test.go:435` | 是 | 是 |
-| `TestParseSharedExistsSubqueryCore` | `tests/expression_core_alignment_test.go:250` | `tests/expression_core_alignment_test.go:247` | 是 | 否 |
-| `TestParseSharedFunctionCallCore` | `tests/expression_core_alignment_test.go:488` | `tests/expression_core_alignment_test.go:479` | 是 | 是 |
-| `TestParseSharedGrantCore` | `tests/utility_core_alignment_test.go:51` | `tests/utility_core_alignment_test.go:51` | 是 | 否 |
-| `TestParseSharedInsertCore` | `tests/query_core_alignment_test.go:259` | `tests/query_core_alignment_test.go:347` | 是 | 是 |
-| `TestParseSharedLikePredicateCore` | `tests/expression_core_alignment_test.go:216` | `tests/expression_core_alignment_test.go:213` | 是 | 是 |
-| `TestParseSharedLiteralCore` | `tests/expression_core_alignment_test.go:14` | `tests/expression_core_alignment_test.go:14` | 是 | 是 |
-| `TestParseSharedMaintenanceCore` | `tests/utility_core_alignment_test.go:62` | `tests/utility_core_alignment_test.go:63` | 否 | 否 |
-| `TestParseSharedParameterCore` | `tests/expression_core_alignment_test.go:50` | `tests/expression_core_alignment_test.go:50` | 否 | 否 |
-| `TestParseSharedParenthesesAndScalarSubqueryCore` | `tests/expression_core_alignment_test.go:508` | `tests/expression_core_alignment_test.go:499` | 是 | 是 |
-| `TestParseSharedPredicateExpressionCore` | `tests/expression_core_alignment_test.go:109` | `tests/expression_core_alignment_test.go:106` | 是 | 是 |
-| `TestParseSharedPreparedStatementCore` | `tests/utility_core_alignment_test.go:12` | `tests/utility_core_alignment_test.go:12` | 否 | 是 |
-| `TestParseSharedQueryCore` | `tests/query_core_alignment_test.go:12` | `tests/query_core_alignment_test.go:14` | 是 | 是 |
-| `TestParseSharedQueryTailCore` | `tests/query_core_alignment_test.go:163` | `tests/query_core_alignment_test.go:149` | 是 | 是 |
-| `TestParseSharedRecursiveCTECore` | `tests/query_core_alignment_test.go:177` | `tests/query_core_alignment_test.go:163` | 是 | 是 |
-| `TestParseSharedReturningCore` | `tests/query_core_alignment_test.go:303` | `tests/query_core_alignment_test.go:391` | 是 | 是 |
-| `TestParseSharedRowConstructorCore` | `tests/expression_core_alignment_test.go:302` | `tests/expression_core_alignment_test.go:303` | 是 | 是 |
-| `TestParseSharedSetOperationCore` | `tests/query_core_alignment_test.go:107` | `tests/query_core_alignment_test.go:93` | 是 | 是 |
-| `TestParseSharedTableConstraintCore` | `tests/ddl_core_alignment_test.go:40` | `tests/ddl_core_alignment_test.go:40` | 是 | 否 |
-| `TestParseSharedTransactionCore` | `tests/utility_core_alignment_test.go:27` | `tests/utility_core_alignment_test.go:27` | 是 | 是 |
-| `TestParseSharedTruthPredicateCore` | `tests/expression_core_alignment_test.go:180` | `tests/expression_core_alignment_test.go:177` | 是 | 是 |
-| `TestParseSharedUnaryExpressionCore` | `tests/expression_core_alignment_test.go:420` | `tests/expression_core_alignment_test.go:421` | 是 | 是 |
-| `TestParseSharedUpdateCore` | `tests/query_core_alignment_test.go:323` | `tests/query_core_alignment_test.go:411` | 是 | 是 |
-| `TestParseSharedWindowCore` | `tests/query_core_alignment_test.go:215` | `tests/query_core_alignment_test.go:201` | 是 | 否 |
-| `TestParseUtilityDialectBoundaries` | `tests/utility_core_alignment_test.go:77` | `tests/utility_core_alignment_test.go:74` | 否 | 否 |
-| `TestParserConcurrentUse` | `tests/parser_test.go:41` | `tests/parser_test.go:60` | 是 | 是 |
-| `TestParserTestsLiveInTestsPackage` | `tests/package_layout_test.go:10` | `tests/package_layout_test.go:10` | 是 | 是 |
+| 入口 | myparser | pgparser | SQL 相同 | 断言相同 | disposition | 原因 |
+|---|---|---|:---:|:---:|---|---|
+| `BenchmarkParseUnionChain` | `tests/bench_test.go:39` | `tests/parser_bench_test.go:46` | 是 | 是 | `aligned` | Same UNION ALL workload and benchmark name; parser entry-point API differs only because the dialect packages expose different parse methods. |
+| `TestJoinSharedCore` | `tests/join_test.go:95` | `tests/join_test.go:14` | 是 | 否 | `aligned-with-dialect-assertions` | Same three join inputs and shared join semantics; dialect wrapper/interface assertions differ. |
+| `TestLexerRawTokenCarriesRawAndSpan` | `tests/lexer_api_alignment_test.go:10` | `tests/lexer_api_alignment_test.go:10` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestLimitCommaKeepsOffsetAndCountOrder` | `tests/query_core_alignment_test.go:368` | `tests/query_core_alignment_test.go:456` | 否 | 是 | `dialect-only/name-collision` | MySQL comma LIMIT and PostgreSQL OFFSET syntax have different grammar/restore contracts; same name is retained as a documented collision. |
+| `TestParse` | `tests/parser_test.go:13` | `tests/parser_test.go:17` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseCommonSelectSemanticFixture` | `tests/query_core_alignment_test.go:53` | `tests/query_core_alignment_test.go:493` | 是 | 否 | `aligned-with-dialect-assertions` | Same SELECT round-trip fixture and observable clauses; dialect select wrapper/helpers differ. |
+| `TestParseDialectImportCore` | `tests/utility_core_alignment_test.go:92` | `tests/utility_core_alignment_test.go:89` | 否 | 否 | `dialect-only/name-collision` | LOAD DATA and COPY are dialect-specific import statements; each side keeps its own public AST assertion. |
+| `TestParseEmptyStatements` | `tests/parser_lifecycle_test.go:11` | `tests/parser_lifecycle_test.go:120` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseRecoversAfterError` | `tests/parser_lifecycle_test.go:35` | `tests/parser_lifecycle_test.go:144` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseResultNotOverwrittenByNextCall` | `tests/parser_test.go:20` | `tests/parser_test.go:24` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedAlterTableAddColumnCore` | `tests/ddl_core_alignment_test.go:29` | `tests/ddl_core_alignment_test.go:29` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedAssignmentCore` | `tests/query_core_alignment_test.go:287` | `tests/query_core_alignment_test.go:375` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedBinaryExpressionCore` | `tests/expression_core_alignment_test.go:70` | `tests/expression_core_alignment_test.go:67` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCTEOnSetOperation` | `tests/query_core_alignment_test.go:196` | `tests/query_core_alignment_test.go:182` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCaseExpressionCore` | `tests/expression_core_alignment_test.go:333` | `tests/expression_core_alignment_test.go:334` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCastExpressionCore` | `tests/expression_core_alignment_test.go:450` | `tests/expression_core_alignment_test.go:451` | 是 | 是 | `aligned-with-dialect-assertions` | Same CAST input and shared expression behavior; type field is represented by dialect-specific fields. |
+| `TestParseSharedCastTypeNameCore` | `tests/expression_core_alignment_test.go:468` | `tests/expression_core_alignment_test.go:469` | 是 | 否 | `aligned-with-dialect-assertions` | Same DECIMAL cast input; MySQL checks parserkit type modifiers while PostgreSQL checks its native type fields. |
+| `TestParseSharedCollateExpressionCore` | `tests/expression_core_alignment_test.go:402` | `tests/expression_core_alignment_test.go:403` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedColumnRefCore` | `tests/query_core_alignment_test.go:69` | `tests/query_core_alignment_test.go:55` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCompareSubqueryCore` | `tests/expression_core_alignment_test.go:278` | `tests/expression_core_alignment_test.go:279` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCreateDatabaseCore` | `tests/ddl_core_alignment_test.go:84` | `tests/ddl_core_alignment_test.go:72` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCreateFunctionCore` | `tests/ddl_core_alignment_test.go:108` | `tests/ddl_core_alignment_test.go:96` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCreateIndexCore` | `tests/ddl_core_alignment_test.go:73` | `tests/ddl_core_alignment_test.go:64` | 否 | 否 | `aligned-with-dialect-assertions` | Same CREATE INDEX input and core behavior; index key/name wrappers differ. |
+| `TestParseSharedCreateSequenceCore` | `tests/ddl_core_alignment_test.go:100` | `tests/ddl_core_alignment_test.go:88` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCreateTableAsCore` | `tests/ddl_core_alignment_test.go:22` | `tests/ddl_core_alignment_test.go:22` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedCreateTableCore` | `tests/ddl_core_alignment_test.go:9` | `tests/ddl_core_alignment_test.go:9` | 是 | 否 | `aligned-with-dialect-assertions` | Same CREATE TABLE input; column and constraint wrappers expose dialect-specific fields. |
+| `TestParseSharedCreateViewCore` | `tests/ddl_core_alignment_test.go:91` | `tests/ddl_core_alignment_test.go:79` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedDefaultExpressionCore` | `tests/expression_core_alignment_test.go:537` | `tests/expression_core_alignment_test.go:528` | 否 | 否 | `aligned-with-dialect-assertions` | DEFAULT assignment is shared; the MySQL DEFAULT(column) syntax rejection is local to the dialect. |
+| `TestParseSharedDeleteCore` | `tests/query_core_alignment_test.go:347` | `tests/query_core_alignment_test.go:435` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedExistsSubqueryCore` | `tests/expression_core_alignment_test.go:250` | `tests/expression_core_alignment_test.go:247` | 是 | 否 | `aligned-with-dialect-assertions` | Same EXISTS input; PostgreSQL represents NOT EXISTS as a unary wrapper around the shared EXISTS node. |
+| `TestParseSharedFunctionCallCore` | `tests/expression_core_alignment_test.go:488` | `tests/expression_core_alignment_test.go:479` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedGrantCore` | `tests/utility_core_alignment_test.go:51` | `tests/utility_core_alignment_test.go:51` | 是 | 否 | `aligned-with-dialect-assertions` | Same GRANT input; privilege/object wrapper fields differ by dialect. |
+| `TestParseSharedInsertCore` | `tests/query_core_alignment_test.go:259` | `tests/query_core_alignment_test.go:347` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedLikePredicateCore` | `tests/expression_core_alignment_test.go:216` | `tests/expression_core_alignment_test.go:213` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedLiteralCore` | `tests/expression_core_alignment_test.go:14` | `tests/expression_core_alignment_test.go:14` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedMaintenanceCore` | `tests/utility_core_alignment_test.go:62` | `tests/utility_core_alignment_test.go:63` | 否 | 否 | `aligned-with-dialect-assertions` | EXPLAIN is shared, while ANALYZE target syntax and AST representation differ. |
+| `TestParseSharedParameterCore` | `tests/expression_core_alignment_test.go:50` | `tests/expression_core_alignment_test.go:50` | 否 | 否 | `dialect-only/name-collision` | MySQL ? markers and PostgreSQL $n markers differ in grammar, span text, and invalid-subscript behavior. |
+| `TestParseSharedParenthesesAndScalarSubqueryCore` | `tests/expression_core_alignment_test.go:508` | `tests/expression_core_alignment_test.go:499` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedPredicateExpressionCore` | `tests/expression_core_alignment_test.go:109` | `tests/expression_core_alignment_test.go:106` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedPreparedStatementCore` | `tests/utility_core_alignment_test.go:12` | `tests/utility_core_alignment_test.go:12` | 否 | 是 | `dialect-only/name-collision` | PREPARE/EXECUTE syntax and AST fields differ between dialects; common name is retained only for audit traceability. |
+| `TestParseSharedQueryCore` | `tests/query_core_alignment_test.go:12` | `tests/query_core_alignment_test.go:14` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedQueryTailCore` | `tests/query_core_alignment_test.go:163` | `tests/query_core_alignment_test.go:149` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedRecursiveCTECore` | `tests/query_core_alignment_test.go:177` | `tests/query_core_alignment_test.go:163` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedReturningCore` | `tests/query_core_alignment_test.go:303` | `tests/query_core_alignment_test.go:391` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedRowConstructorCore` | `tests/expression_core_alignment_test.go:302` | `tests/expression_core_alignment_test.go:303` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedSetOperationCore` | `tests/query_core_alignment_test.go:107` | `tests/query_core_alignment_test.go:93` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedTableConstraintCore` | `tests/ddl_core_alignment_test.go:40` | `tests/ddl_core_alignment_test.go:40` | 是 | 否 | `aligned-with-dialect-assertions` | Same table-constraint input and shared constraint kinds; constraint wrappers differ. |
+| `TestParseSharedTransactionCore` | `tests/utility_core_alignment_test.go:27` | `tests/utility_core_alignment_test.go:27` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedTruthPredicateCore` | `tests/expression_core_alignment_test.go:180` | `tests/expression_core_alignment_test.go:177` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedUnaryExpressionCore` | `tests/expression_core_alignment_test.go:420` | `tests/expression_core_alignment_test.go:421` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedUpdateCore` | `tests/query_core_alignment_test.go:323` | `tests/query_core_alignment_test.go:411` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParseSharedWindowCore` | `tests/query_core_alignment_test.go:215` | `tests/query_core_alignment_test.go:201` | 是 | 否 | `aligned-with-dialect-assertions` | Same window input and shared window core; PostgreSQL retains additional native visitor/span checks. |
+| `TestParseUtilityDialectBoundaries` | `tests/utility_core_alignment_test.go:77` | `tests/utility_core_alignment_test.go:74` | 否 | 否 | `dialect-only/name-collision` | The negative syntax sets intentionally reject the other dialect utility forms; this is explicitly a dialect boundary. |
+| `TestParserConcurrentUse` | `tests/parser_test.go:41` | `tests/parser_test.go:60` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
+| `TestParserTestsLiveInTestsPackage` | `tests/package_layout_test.go:10` | `tests/package_layout_test.go:10` | 是 | 是 | `aligned` | Same SQL workload and shared externally observable contract; remaining source differences are package paths or equivalent dialect bindings. |
 
-静态比较结果：SQL 字面量完全相同 47 项；断言调用完全相同 41 项；两者均相同 39 项；仅 SQL 相同 8 项；仅断言相同 2 项；两者均不同 6 项。相同测试名不自动视为共同契约，尤其要审阅 SQL 语义、方言 wrapper 和错误/生命周期断言。
+汇总：`aligned` 38 项；`aligned-with-dialect-assertions` 12 项；`dialect-only/name-collision` 5 项。逐函数体审阅未发现需要统一 SQL 或新增/修改共同断言的真实漂移，因此 Task 2 不修改测试源码；所有测试名、输入、断言和 benchmark workload 均保留。
 
-## 单侧入口的分类规则
-
-Task 1 只记录集合，不做迁移。Task 3 对 JSON 中的 `myparser_only_entries` 和 `pgparser_only_entries` 逐项按以下规则分类：
-
-1. **dialect-specific**：输入语法、关键字、AST wrapper、错误诊断或方言 API 只属于一侧。
-2. **legacy/regression corpus**：只侧保留的历史回归样本、稳定性或已知失败验证，迁移会改变语料语义。
-3. **parserkit/AST boundary**：测试公共 parserkit 接口或某侧 AST/restore 边界，但另一侧没有等价公开契约。
-4. **unexplained candidate**：行为看起来可能共同但目前没有足够证据；只有此类才需要在 Task 3 进一步判断是否移动或配对。
-
-单侧入口数量：My `431`，PG `258`。入口名称、类型、路径和签名均完整保存在 JSON；本任务不改名、不删除、不移动。
-
+审阅结论：共同契约继续由 parserkit core/公开行为成对核对；方言 wrapper、引号/参数、维护语法、导入语法和性能 API 差异留在各仓，并以 disposition 记录。
 ## PostgreSQL fixture 基线
 
 | 类型 | 数量 | 字节数 |
