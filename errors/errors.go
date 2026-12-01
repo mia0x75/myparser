@@ -1,17 +1,19 @@
 // Package errors provides error handling primitives with stack traces.
 //
-// It is a minimal, stdlib-only implementation of common error-wrapping
-// primitives. Only the functions actually referenced by the code base are
-// provided: New, Errorf, Annotate, Annotatef, Trace, AddStack, Cause and
-// ErrorStack.
+// Wrapping uses the standard library and preserves legacy Cause links.
+// Structured diagnostics use parserkit metadata without rewriting messages.
 //
-// Errors produced by this package implement fmt.Formatter and support the
+// Stack-bearing errors implement fmt.Formatter and support the
 // %s, %v and %+v verbs; %+v additionally prints the recorded stack trace.
 package errors
 
 import (
+	stderrors "errors"
 	"fmt"
 	"io"
+
+	"github.com/mia0x75/parserkit/diagnostic"
+	"github.com/mia0x75/parserkit/loc"
 )
 
 // New returns an error with the supplied message.
@@ -26,9 +28,15 @@ func New(message string) error {
 // Errorf formats according to a format specifier and returns the string as a
 // value that satisfies error.
 // Errorf also records the stack trace at the point it was called.
+// The %w verb preserves error chains, including multiple wrapped errors.
 func Errorf(format string, args ...any) error {
+	err := fmt.Errorf(format, args...)
+	switch err.(type) {
+	case interface{ Unwrap() error }, interface{ Unwrap() []error }:
+		return &withStack{error: err, stack: callers()}
+	}
 	return &fundamental{
-		msg:   fmt.Sprintf(format, args...),
+		msg:   err.Error(),
 		stack: callers(),
 	}
 }
@@ -173,30 +181,26 @@ func (w *withMessage) Format(s fmt.State, verb rune) {
 	}
 }
 
-// Cause returns the underlying cause of the error, if possible.
-// An error value has a cause if it implements the following interface:
-//
-//	type causer interface {
-//		Cause() error
-//	}
-//
-// If the error does not implement Cause, the original error will be returned.
-// If the error is nil, nil will be returned without further investigation.
+// Cause follows single-error Unwrap links, then legacy Cause links.
+// It stops at a root or a multi-error branch and returns nil for nil input.
 func Cause(err error) error {
-	cause := unwrap(err)
-	if cause == nil {
-		return err
+	for err != nil {
+		next := unwrap(err)
+		if next == nil {
+			return err
+		}
+		err = next
 	}
-	return Cause(cause)
+	return nil
 }
 
-// unwrap uses causer to return the next error in the chain or nil.
+// unwrap prefers the standard single-error protocol even when it returns nil.
 func unwrap(err error) error {
-	type causer interface {
-		Cause() error
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		return wrapped.Unwrap()
 	}
-	if unErr, ok := err.(causer); ok {
-		return unErr.Cause()
+	if wrapped, ok := err.(interface{ Cause() error }); ok {
+		return wrapped.Cause()
 	}
 	return nil
 }
@@ -218,14 +222,7 @@ func hasStack(err error) bool {
 		if tracer, ok := err.(stackTracer); ok {
 			return !tracer.Empty()
 		}
-		type causer interface {
-			Cause() error
-		}
-		c, ok := err.(causer)
-		if !ok {
-			return false
-		}
-		err = c.Cause()
+		err = unwrap(err)
 	}
 	return false
 }
@@ -238,4 +235,24 @@ func ErrorStack(err error) string {
 		return ""
 	}
 	return fmt.Sprintf("%+v", err)
+}
+
+// Diagnostic preserves the supplied dialect code, message, span and cause.
+func Diagnostic(code, message string, span loc.Span, cause error) *diagnostic.Diagnostic {
+	return &diagnostic.Diagnostic{
+		Severity: diagnostic.SeverityError,
+		Code:     code,
+		Message:  message,
+		Span:     span,
+		Cause:    cause,
+	}
+}
+
+// AsDiagnostic returns the first diagnostic in err's chain.
+func AsDiagnostic(err error) (*diagnostic.Diagnostic, bool) {
+	var found *diagnostic.Diagnostic
+	if stderrors.As(err, &found) {
+		return found, true
+	}
+	return nil, false
 }
