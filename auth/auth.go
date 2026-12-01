@@ -20,7 +20,7 @@ type UserIdentity struct {
 	AuthHostname string // Match in privs system (i.e. could be a wildcard)
 }
 
-// Restore implements Node interface.
+// Restore writes the supplied identity, not privilege-matched metadata.
 func (user *UserIdentity) Restore(ctx *format.RestoreCtx) error {
 	if user.CurrentUser {
 		ctx.WriteKeyword("CURRENT_USER")
@@ -34,14 +34,24 @@ func (user *UserIdentity) Restore(ctx *format.RestoreCtx) error {
 	return ctx.Err()
 }
 
-// String returns user@host with backtick-quoted components.
-// Used for diagnostic output where SQL injection is not a concern but
-// special characters must not break the user@host format.
+// String is diagnostic text; use Restore for SQL quoting.
 func (user *UserIdentity) String() string {
 	if user == nil {
 		return ""
 	}
-	return fmt.Sprintf("`%s`@`%s`", user.Username, user.Hostname)
+	return identityString(user.Username, user.Hostname)
+}
+
+// AuthIdentityString uses privilege-matched fields without falling back to input.
+func (user *UserIdentity) AuthIdentityString() string {
+	if user == nil {
+		return ""
+	}
+	return identityString(user.AuthUsername, user.AuthHostname)
+}
+
+func identityString(username, hostname string) string {
+	return fmt.Sprintf("`%s`@`%s`", username, hostname)
 }
 
 type RoleIdentity struct {
@@ -56,6 +66,14 @@ func (role *RoleIdentity) Restore(ctx *format.RestoreCtx) error {
 		ctx.WriteName(role.Hostname)
 	}
 	return ctx.Err()
+}
+
+// String is diagnostic text; use Restore for SQL quoting.
+func (role *RoleIdentity) String() string {
+	if role == nil {
+		return ""
+	}
+	return identityString(role.Username, role.Hostname)
 }
 
 // CheckScrambledPassword check scrambled password received from client.
