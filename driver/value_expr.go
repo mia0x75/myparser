@@ -38,8 +38,6 @@ func NewBitLiteral(str string) (any, error) {
 }
 
 // ValueExpr is a runtime execution value, not an AST node.
-// It is a temporary bridge: it must be removed from the AST/Visitor boundary
-// before Phase 3 is considered complete.
 type ValueExpr struct {
 	types.Datum
 	Type             types.FieldType
@@ -50,7 +48,7 @@ type ValueExpr struct {
 // SetType preserves legacy literal metadata outside the shared syntax core.
 func (n *ValueExpr) SetType(tp *types.FieldType) { n.Type = *tp }
 
-// GetType preserves the legacy literal accessor during AST migration.
+// GetType exposes live dialect value metadata.
 func (n *ValueExpr) GetType() *types.FieldType { return &n.Type }
 
 // SetFlag keeps the legacy syntax cache local to the dialect.
@@ -66,6 +64,10 @@ func (n *ValueExpr) GetDatumString() string {
 
 // Format renders the value to a writer for diagnostic use.
 func (n *ValueExpr) Format(w io.Writer) {
+	_, _ = fmt.Fprint(w, valueExprString(n))
+}
+
+func valueExprString(n *ValueExpr) string {
 	var s string
 	switch n.Kind() {
 	case types.KindNull:
@@ -106,7 +108,7 @@ func (n *ValueExpr) Format(w io.Writer) {
 			s = fmt.Sprint(n.GetValue())
 		}
 	}
-	_, _ = fmt.Fprint(w, s)
+	return s
 }
 
 func decimalString(dec *types.MyDecimal) string {
