@@ -505,6 +505,28 @@ func TestParseSharedFunctionCallCore(t *testing.T) {
 	}
 }
 
+func TestAggregateAndWindowExposeSharedCallCore(t *testing.T) {
+	p := parser.New()
+	p.EnableWindowFunc(true)
+	node, err := p.ParseOneStmt("SELECT sum(a), row_number() OVER (), f(b)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt := node.(*dialectast.SelectStmt)
+	for i, item := range stmt.Fields.Items {
+		call, ok := item.Expr.(pkast.CallExprNode)
+		if !ok || call.CallExprCore() == nil {
+			t.Fatalf("call %d (%T) has no shared call core", i, item.Expr)
+		}
+	}
+
+	core := stmt.Fields.Items[0].Expr.(pkast.CallExprNode).CallExprCore()
+	core.Name.Parts[0].Name = "renamed_sum"
+	if got := restoreStmt(t, stmt); !strings.Contains(got, "RENAMED_SUM(") {
+		t.Fatalf("shared call name mutation was not restored: %q", got)
+	}
+}
+
 func TestParseSharedParenthesesAndScalarSubqueryCore(t *testing.T) {
 	const parenSQL = "(a + b)"
 	const subquerySQL = "(SELECT 1)"

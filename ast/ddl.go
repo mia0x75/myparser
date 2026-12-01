@@ -920,6 +920,15 @@ type CreateTableStmt struct {
 	OnDuplicate OnDuplicateKeyHandlingType
 }
 
+func (n *CreateTableStmt) CreateTableStmtCore() *pkast.BaseCreateTableStmt {
+	if n == nil {
+		return nil
+	}
+	return &n.BaseCreateTableStmt
+}
+
+var _ pkast.CreateTableStmtNode = (*CreateTableStmt)(nil)
+
 // Restore implements Node interface.
 func (n *CreateTableStmt) Restore(ctx *format.RestoreCtx) error {
 	if ctx == nil {

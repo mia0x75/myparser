@@ -322,6 +322,15 @@ type FuncCallExpr struct {
 	TrimDirection  TrimDirectionType
 }
 
+func (n *FuncCallExpr) CallExprCore() *pkast.BaseCallExpr {
+	if n == nil {
+		return nil
+	}
+	return &n.BaseCallExpr
+}
+
+var _ pkast.CallExprNode = (*FuncCallExpr)(nil)
+
 func (*FuncCallExpr) functionExpression() {}
 
 // Restore implements Node interface.
@@ -982,6 +991,15 @@ type AggregateFuncExpr struct {
 	Limit *Limit
 }
 
+func (n *AggregateFuncExpr) CallExprCore() *pkast.BaseCallExpr {
+	if n == nil {
+		return nil
+	}
+	return &n.BaseCallExpr
+}
+
+var _ pkast.CallExprNode = (*AggregateFuncExpr)(nil)
+
 func (*AggregateFuncExpr) functionExpression() {}
 
 func restoreFunctionName(ctx *format.RestoreCtx, name QualifiedName) error {
@@ -1179,6 +1197,15 @@ type WindowFuncExpr struct {
 	Separator ExprNode
 	Limit     *Limit
 }
+
+func (n *WindowFuncExpr) CallExprCore() *pkast.BaseCallExpr {
+	if n == nil {
+		return nil
+	}
+	return &n.BaseCallExpr
+}
+
+var _ pkast.CallExprNode = (*WindowFuncExpr)(nil)
 
 func (*WindowFuncExpr) functionExpression() {}
 
