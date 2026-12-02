@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-02",
+  "scope": "Existing tracked dialect .github configuration preservation; no automation changes",
+  "heads_at_start": {
+    "myparser": "3a4d32a71d62189e8cdf2f08b83b9717cb7a4f35",
+    "pgparser": "d1172078a34b8fa45c9c80419722093599af54b0",
+    "parserkit": "f1f049a0d860b7899028c4ec01cd1c02a4b33f6b"
+  },
+  "yaml_scalar_policy": "BaseLoader scalar strings; empty YAML values are empty strings; expressions are unevaluated",
+  "representation": "Each pair records both original source hashes and its role. configuration applies to both repositories; configurations records the two complete decoded mappings when they differ. Comments and source formatting are covered by source hashes, not decoded mappings.",
+  "pairs": [
+    {
+      "path": ".github/dependabot.yml",
+      "role": "Daily Go-module and GitHub Actions dependency-update requests",
+      "hashes": {"myparser": "12b23599e09e42fcf8859c64784c1afaf0d737075e3334e23ae318bd81cb1018", "pgparser": "12b23599e09e42fcf8859c64784c1afaf0d737075e3334e23ae318bd81cb1018"},
+      "configuration": {
+        "version": "2",
+        "updates": [
+          {"package-ecosystem": "gomod", "directory": "/", "schedule": {"interval": "daily"}, "open-pull-requests-limit": "10", "commit-message": {"prefix": "chore"}, "assignees": ["mia0x75"], "labels": ["dependencies", "go"]},
+          {"package-ecosystem": "github-actions", "directory": "/", "commit-message": {"prefix": "chore"}, "schedule": {"interval": "daily"}, "labels": ["dependencies", "github-actions"]}
+        ]
+      }
+    },
+    {
+      "path": ".github/workflows/close_stale.yml",
+      "role": "Scheduled stale-issue and stale-PR maintenance with owner guard",
+      "hashes": {"myparser": "2bade8abc4ee107f9930f5348403f2c7e02e54a517c9793bb1b49f784f13f587", "pgparser": "2bade8abc4ee107f9930f5348403f2c7e02e54a517c9793bb1b49f784f13f587"},
+      "configuration": {
+        "name": "Close stale issues and PRs",
+        "on": {"schedule": [{"cron": "0 4 * * *"}]},
+        "concurrency": {"group": "${{ github.workflow }}-${{ github.ref }}"},
+        "jobs": {"stale": {
+          "runs-on": "ubuntu-latest",
+          "if": "github.repository_owner == 'mia0x75'",
+          "permissions": {"issues": "write", "pull-requests": "write"},
+          "steps": [{"uses": "actions/stale@v11", "with": {
+            "stale-issue-message": "This issue is stale because it has been open 90 days with no activity. Remove stale label or comment or this will be closed in 5 days.",
+            "stale-pr-message": "This PR is stale because it has been open 45 days with no activity. Remove stale label or comment or this will be closed in 10 days.",
+            "close-issue-message": "This issue was closed because it has been stalled for 5 days with no activity.",
+            "close-pr-message": "This PR was closed because it has been stalled for 10 days with no activity.",
+            "days-before-issue-stale": "90", "days-before-pr-stale": "45", "days-before-issue-close": "5", "days-before-pr-close": "10", "exempt-all-milestones": "true", "operations-per-run": "60"
+          }}]
+        }}
+      }
+    },
+    {
+      "path": ".github/workflows/codeql-analysis.yml",
+      "role": "Go CodeQL analysis using the local make build target",
+      "hashes": {"myparser": "835f3180b1430624d196c21fc0029ea31bca946f1910c9e893f213ba98c25c4f", "pgparser": "835f3180b1430624d196c21fc0029ea31bca946f1910c9e893f213ba98c25c4f"},
+      "configuration": {
+        "name": "CodeQL",
+        "on": {"push": {"branches": ["main"]}, "pull_request": {"branches": ["main"]}, "schedule": [{"cron": "33 15 * * 1"}], "workflow_dispatch": ""},
+        "permissions": {"actions": "read", "contents": "read", "security-events": "write"},
+        "concurrency": {"group": "${{ github.workflow }}-${{ github.ref }}"},
+        "jobs": {"analyze": {
+          "name": "Analyze", "runs-on": "ubuntu-latest",
+          "if": "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository",
+          "steps": [
+            {"uses": "actions/checkout@v7", "with": {"fetch-depth": "0"}},
+            {"uses": "actions/setup-go@v7", "with": {"go-version-file": "go.mod"}},
+            {"uses": "github/codeql-action/init@v4", "with": {"languages": "go", "build-mode": "manual"}},
+            {"name": "Build with Makefile", "run": "make build"},
+            {"uses": "github/codeql-action/analyze@v4"}
+          ]
+        }}
+      }
+    },
+    {
+      "path": ".github/workflows/dependabot-auto-merge.yml",
+      "role": "Guarded dependency-PR approval and automatic squash-merge request",
+      "hashes": {"myparser": "33fa13e48864751201bbececeecef8d3a3573829e6f147aba8247ca5775c3cbd", "pgparser": "33fa13e48864751201bbececeecef8d3a3573829e6f147aba8247ca5775c3cbd"},
+      "configuration": {
+        "name": "Dependabot Auto-Merge",
+        "on": {"pull_request_target": {"types": ["opened", "synchronize", "reopened"]}},
+        "permissions": {"contents": "read"},
+        "jobs": {"auto-merge": {
+          "runs-on": "ubuntu-latest",
+          "if": "github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository",
+          "permissions": {"contents": "write", "pull-requests": "write"},
+          "steps": [
+            {"name": "Approve dependency update", "run": "gh pr review --approve \"$PR_URL\"", "env": {"PR_URL": "${{ github.event.pull_request.html_url }}", "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}},
+            {"name": "Enable automatic squash merge", "run": "gh pr merge --auto --squash \"$PR_URL\"", "env": {"PR_URL": "${{ github.event.pull_request.html_url }}", "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}}
+          ]
+        }}
+      }
+    },
+    {
+      "path": ".github/workflows/makefile.yml",
+      "role": "Read-permission Makefile target matrix; existing enforcement asymmetries retained",
+      "hashes": {"myparser": "d515a1bf6e942194d40c1dd28ff8d86b304c1eafb3999ade58479d8291047caa", "pgparser": "08ed62379c3843576413621efda6e6cddedde114d63d15581d464d6e06a60042"},
+      "configurations": {
+        "myparser": {
+          "name": "Makefile",
+          "on": {"push": {"branches": ["main"]}, "pull_request": "", "workflow_dispatch": ""},
+          "permissions": {"contents": "read"},
+          "concurrency": {"group": "${{ github.workflow }}-${{ github.ref }}", "cancel-in-progress": "true"},
+          "jobs": {"make": {
+            "name": "make ${{ matrix.target }}", "runs-on": "ubuntu-latest",
+            "strategy": {"fail-fast": "false", "matrix": {"target": ["build", "test", "race", "vet", "lint", "generate-check", "fmt"]}},
+            "steps": [
+              {"uses": "actions/checkout@v7"},
+              {"uses": "actions/setup-go@v7", "with": {"go-version-file": "go.mod"}},
+              {"name": "Download dependencies", "run": "go mod download"},
+              {"name": "Run Makefile target", "run": "make ${{ matrix.target }}"}
+            ]
+          }}
+        },
+        "pgparser": {
+          "name": "Makefile",
+          "on": {"push": {"branches": ["main"]}, "pull_request": "", "workflow_dispatch": ""},
+          "permissions": {"contents": "read"},
+          "concurrency": {"group": "${{ github.workflow }}-${{ github.ref }}", "cancel-in-progress": "true"},
+          "jobs": {"make": {
+            "name": "make ${{ matrix.target }}", "runs-on": "ubuntu-latest",
+            "strategy": {"fail-fast": "false", "matrix": {"target": ["build", "test", "race", "vet", "lint", "generate-check"]}},
+            "steps": [
+              {"uses": "actions/checkout@v7"},
+              {"uses": "actions/setup-go@v7", "with": {"go-version-file": "go.mod"}},
+              {"name": "Download dependencies", "run": "go mod download"},
+              {"name": "Install golangci-lint", "if": "matrix.target == 'lint'", "run": "go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0"},
+              {"name": "Run Makefile target", "run": "make ${{ matrix.target }}"},
+              {"name": "Check go.mod and go.sum consistency", "if": "matrix.target == 'test'", "run": "go mod tidy -diff && git diff --exit-code go.mod go.sum"}
+            ]
+          }}
+        }
+      }
+    },
+    {
+      "path": ".github/workflows/pr-title.yml",
+      "role": "Conventional-commit PR title validation with optional scope",
+      "hashes": {"myparser": "27e5617a2144e5db8911d6cf7e8cd43d25f82acf8b5556a06efc7a08445d9920", "pgparser": "27e5617a2144e5db8911d6cf7e8cd43d25f82acf8b5556a06efc7a08445d9920"},
+      "configuration": {
+        "name": "PR Title Check",
+        "on": {"pull_request": {"types": ["opened", "edited", "synchronize", "reopened"]}},
+        "permissions": {"contents": "read", "pull-requests": "read"},
+        "jobs": {"pr-title": {
+          "name": "Validate PR title", "runs-on": "ubuntu-latest",
+          "steps": [{"uses": "amannn/action-semantic-pull-request@v6", "env": {"GITHUB_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}, "with": {"types": "fix\nfeat\ndocs\nstyle\nrefactor\nperf\ntest\nbuild\nci\nchore\nrevert\n", "requireScope": "false"}}]
+        }}
+      }
+    }
+  ],
+  "differences": [
+    {"id": "format-matrix", "classification": "retained-policy-asymmetry", "myparser": "fmt included; make fmt rewrites Go files without a subsequent tracked-diff failure", "pgparser": "fmt omitted from workflow matrix", "effect": "Neither existing workflow is a read-only formatting drift gate; current tracked Go files are formatted"},
+    {"id": "lint-bootstrap", "classification": "required-by-connected-Makefile", "myparser": "make lint runs the pinned v2.15.0 golangci-lint through go run", "pgparser": "Workflow installs v2.15.0 before the Makefile invokes the binary", "effect": "Different bootstrap paths target the same recorded tool version; preserve both"},
+    {"id": "module-consistency", "classification": "retained-policy-asymmetry", "myparser": "No matching workflow step", "pgparser": "test matrix entry runs go mod tidy -diff followed by tracked module/checksum diff check", "effect": "Automatic module-consistency enforcement is asymmetric; task-owned temporary-modfile validation covers both locally without adding a CI gate"}
+  ],
+  "local_checks": {
+    "actionlint": {"version": "v1.7.12", "myparser_exit": 0, "pgparser_exit": 0},
+    "yaml_syntax_and_duplicate_keys": {"command": "yamllint -d '{\"rules\":{\"key-duplicates\":\"enable\"}}' <all six tracked YAML files>", "myparser_exit": 0, "pgparser_exit": 0, "scope": "Syntax and duplicate keys only; no new style policy"},
+    "yaml_inventory_reader": "Installed PyYAML 6.0.2 BaseLoader; no new project dependency",
+    "tracked_gofmt_l": {"myparser_exit": 0, "pgparser_exit": 0, "unformatted_paths": []},
+    "runtime_and_full_gate_evidence": "See the same-basename Markdown report; local checks do not certify hosted runs"
+  },
+  "limits": [
+    "Parserkit has no tracked .github directory; no workflow is invented for it",
+    "No workflow dispatch, remote approval/merge, stale-item closure or CodeQL upload was executed",
+    "No credentials or secret values were inspected; secret expressions are unevaluated source references",
+    "Repository settings, branch protection, configured secrets, hosted permissions and runner behavior remain unverified",
+    "External action availability, moving major-version tags and artifact provenance remain unverified; no versions were upgraded",
+    "No new security certification, parser semantic guarantee or persistent workflow-test framework is provided"
+  ]
+}
