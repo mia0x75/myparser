@@ -1462,18 +1462,15 @@ func (n *CreateUserStmt) Restore(ctx *format.RestoreCtx) error {
 		}
 	}
 
-	tslOptionLen := len(n.TslOptions)
-
-	if tslOptionLen != 0 {
+	if len(n.TslOptions) != 0 {
 		ctx.WriteKeyword(" REQUIRE ")
 	}
 
-	// Restore `tslOptions` reversely to keep order the same with original sql
-	for i := tslOptionLen; i > 0; i-- {
-		if i != tslOptionLen {
+	for i, option := range n.TslOptions {
+		if i != 0 {
 			ctx.WriteKeyword(" AND ")
 		}
-		if err := n.TslOptions[i-1].Restore(ctx); err != nil {
+		if err := option.Restore(ctx); err != nil {
 			return errors.Annotatef(err, "An error occurred while restore CreateUserStmt.TslOptions[%d]", i)
 		}
 	}

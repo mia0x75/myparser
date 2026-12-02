@@ -48,7 +48,6 @@ type createTableParts struct {
 
 	// Dialect-specific values.
 	offset                   int
-	selectItem               *ast.SelectItem
 	statement                ast.StmtNode
 	value                    interface{}
 }
@@ -1028,7 +1027,7 @@ type createTableParts struct {
 %type <expressions> ExpressionList
 %type <expressions> ExpressionListOpt
 %type <expression> ExpressionOpt
-%type <selectItem> Field
+%type <value> Field
 %type <text> FieldAsName
 %type <text> FieldAsNameOpt
 %type <value> FieldItem
@@ -4352,22 +4351,12 @@ DatabaseKeyword:
 
 // Object drops
 DropTableStmt:
-	dropKeyword TablePersistenceOpt TableOrTables TableNameList RestrictOrCascadeOpt
+	dropKeyword TablePersistenceOpt TableOrTables IfExistsOpt TableNameList RestrictOrCascadeOpt
 		{
 
 		stmt := &ast.DropTableStmt{}
-		stmt.Tables = $4.([]*ast.TableName)
-		stmt.Temporary = $2.(bool)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| dropKeyword TablePersistenceOpt TableOrTables ifKeyword existsKeyword TableNameList RestrictOrCascadeOpt
-		{
-
-		stmt := &ast.DropTableStmt{}
-		stmt.IfExists = true
-		stmt.Tables = $6.([]*ast.TableName)
+		stmt.IfExists = $4.(bool)
+		stmt.Tables = $5.([]*ast.TableName)
 		stmt.Temporary = $2.(bool)
 		$$ = stmt
 
@@ -4376,22 +4365,12 @@ DropTableStmt:
 	;
 
 DropViewStmt:
-	dropKeyword viewKeyword TableNameList RestrictOrCascadeOpt
+	dropKeyword viewKeyword IfExistsOpt TableNameList RestrictOrCascadeOpt
 		{
 
 		stmt := &ast.DropTableStmt{}
-		stmt.Tables = $3.([]*ast.TableName)
-		stmt.IsView = true
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| dropKeyword viewKeyword ifKeyword existsKeyword TableNameList RestrictOrCascadeOpt
-		{
-
-		stmt := &ast.DropTableStmt{}
-		stmt.IfExists = true
-		stmt.Tables = $5.([]*ast.TableName)
+		stmt.IfExists = $3.(bool)
+		stmt.Tables = $4.([]*ast.TableName)
 		stmt.IsView = true
 		$$ = stmt
 
@@ -4452,24 +4431,13 @@ DropEventStmt:
 	;
 
 DropUserStmt:
-	dropKeyword userKeyword UsernameList
+	dropKeyword userKeyword IfExistsOpt UsernameList
 		{
 
 		stmt := &ast.DropUserStmt{}
 		stmt.IsDropRole = false
-		stmt.IfExists = false
-		stmt.UserList = $3.([]*auth.UserIdentity)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| dropKeyword userKeyword ifKeyword existsKeyword UsernameList
-		{
-
-		stmt := &ast.DropUserStmt{}
-		stmt.IsDropRole = false
-		stmt.IfExists = true
-		stmt.UserList = $5.([]*auth.UserIdentity)
+		stmt.IfExists = $3.(bool)
+		stmt.UserList = $4.([]*auth.UserIdentity)
 		$$ = stmt
 
 		$$.SetSpan(yyVAL.span)
@@ -6523,10 +6491,10 @@ RequireList:
 		{
 		$$ = []*ast.TslOption{$1.(*ast.TslOption)}
 		}
-	| RequireListElement andKeyword RequireList
+	| RequireList andKeyword RequireListElement
 		{
-		l := $3.([]*ast.TslOption)
-		l = append(l, $1.(*ast.TslOption))
+		l := $1.([]*ast.TslOption)
+		l = append(l, $3.(*ast.TslOption))
 		$$ = l
 		}
 	;
@@ -6718,33 +6686,17 @@ CreateUserStmt:
 	;
 
 DropRoleStmt:
-	dropKeyword roleKeyword RolenameList
+	dropKeyword roleKeyword IfExistsOpt RolenameList
 		{
 
 		users := make([]*auth.UserIdentity, 0, 10)
-		roleList := $3.([]*auth.RoleIdentity)
+		roleList := $4.([]*auth.RoleIdentity)
 		for _, r := range roleList {
 			users = append(users, &auth.UserIdentity{Username: r.Username, Hostname: r.Hostname})
 		}
 		stmt := &ast.DropUserStmt{}
 		stmt.IsDropRole = true
-		stmt.IfExists = false
-		stmt.UserList = users
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| dropKeyword roleKeyword ifKeyword existsKeyword RolenameList
-		{
-
-		users := make([]*auth.UserIdentity, 0, 10)
-		roleList := $5.([]*auth.RoleIdentity)
-		for _, r := range roleList {
-			users = append(users, &auth.UserIdentity{Username: r.Username, Hostname: r.Hostname})
-		}
-		stmt := &ast.DropUserStmt{}
-		stmt.IsDropRole = true
-		stmt.IfExists = true
+		stmt.IfExists = $3.(bool)
 		stmt.UserList = users
 		$$ = stmt
 
@@ -7522,7 +7474,7 @@ SelectStmtFromTable:
 FieldList:
 	Field
 		{
-		$$ = []*ast.SelectItem{$1}
+		$$ = []*ast.SelectItem{$1.(*ast.SelectItem)}
 		}
 	| FieldList ',' Field
 		{
@@ -7532,7 +7484,7 @@ FieldList:
 			lastEnd := yyGetParser(yylex).endOffset(&yyS[yypt-1])
 			last.SetText(yyGetParser(yylex).src[int(last.Span().Start):lastEnd])
 		}
-		$$ = append(fl, $3)
+		$$ = append(fl, $3.(*ast.SelectItem))
 		}
 	;
 
@@ -8618,7 +8570,7 @@ OrderByClauseOpt:
 	;
 
 BitExpr:
-	BitExpr '|' BitExpr %prec '|'
+	BitExpr '|' BitExpr
 		{
 
 		var op opcode.Op = opcode.Or
@@ -8634,7 +8586,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr '&' BitExpr %prec '&'
+	| BitExpr '&' BitExpr
 		{
 
 		var op opcode.Op = opcode.And
@@ -8650,7 +8602,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr shiftLeftToken BitExpr %prec shiftLeftToken
+	| BitExpr shiftLeftToken BitExpr
 		{
 
 		var op opcode.Op = opcode.LeftShift
@@ -8666,7 +8618,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr shiftRightToken BitExpr %prec shiftRightToken
+	| BitExpr shiftRightToken BitExpr
 		{
 
 		var op opcode.Op = opcode.RightShift
@@ -8682,7 +8634,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr '+' BitExpr %prec '+'
+	| BitExpr '+' BitExpr
 		{
 
 		var op opcode.Op = opcode.Plus
@@ -8698,7 +8650,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr '-' BitExpr %prec '-'
+	| BitExpr '-' BitExpr
 		{
 
 		var op opcode.Op = opcode.Minus
@@ -8742,7 +8694,7 @@ BitExpr:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| BitExpr '*' BitExpr %prec '*'
+	| BitExpr '*' BitExpr
 		{
 
 		var op opcode.Op = opcode.Mul
@@ -8758,7 +8710,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr '/' BitExpr %prec '/'
+	| BitExpr '/' BitExpr
 		{
 
 		var op opcode.Op = opcode.Div
@@ -8774,7 +8726,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr '%' BitExpr %prec '%'
+	| BitExpr '%' BitExpr
 		{
 
 		var op opcode.Op = opcode.Mod
@@ -8790,7 +8742,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr divKeyword BitExpr %prec divKeyword
+	| BitExpr divKeyword BitExpr
 		{
 
 		var op opcode.Op = opcode.IntDiv
@@ -8806,7 +8758,7 @@ BitExpr:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| BitExpr modKeyword BitExpr %prec modKeyword
+	| BitExpr modKeyword BitExpr
 		{
 
 		var op opcode.Op = opcode.Mod
@@ -10873,7 +10825,7 @@ ShowScopeOpt:
 
 // Expressions
 Expression:
-	singleAtIdentifierToken assignmentToken Expression %prec assignmentToken
+	singleAtIdentifierToken assignmentToken Expression
 		{
 
 		expr := &ast.VariableExpr{}
@@ -10899,7 +10851,7 @@ Expression:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| Expression xorKeyword Expression %prec xorKeyword
+	| Expression xorKeyword Expression
 		{
 
 		var op opcode.Op = opcode.LogicXor
@@ -10931,7 +10883,7 @@ Expression:
 		expr.SetSpan(resultSpan)
 		$$ = (*ast.BinaryOperationExpr)(expr)
 		}
-	| notKeyword Expression %prec notKeyword
+	| notKeyword Expression
 		{
 
 		existsSubqueryExpr, ok := $2.(*ast.ExistsSubqueryExpr)
@@ -13720,7 +13672,7 @@ BoolPri:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| BoolPri CompareOp singleAtIdentifierToken assignmentToken PredicateExpr %prec assignmentToken
+	| BoolPri CompareOp singleAtIdentifierToken assignmentToken PredicateExpr
 		{
 
 		variable := &ast.VariableExpr{}
@@ -16265,23 +16217,13 @@ ResetStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| resetKeyword persistKeyword ResetPersistName
+	| resetKeyword persistKeyword IfExistsOpt ResetPersistName
 		{
 
 		stmt := &ast.ResetStmt{}
 		stmt.Tp = ast.ResetPersist
-		stmt.PersistName = $3.(ast.QualifiedName)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| resetKeyword persistKeyword ifKeyword existsKeyword ResetPersistName
-		{
-
-		stmt := &ast.ResetStmt{}
-		stmt.Tp = ast.ResetPersist
-		stmt.IfExists = true
-		stmt.PersistName = $5.(ast.QualifiedName)
+		stmt.IfExists = $3.(bool)
+		stmt.PersistName = $4.(ast.QualifiedName)
 		$$ = stmt
 
 		$$.SetSpan(yyVAL.span)
@@ -20227,7 +20169,7 @@ UnReservedKeyword:
 	| rtreeKeyword
 	| byteKeyword
 	| cleanupKeyword
-	| charsetKeyword %prec charsetKeyword
+	| charsetKeyword
 	| columnsKeyword
 	| commitKeyword
 	| compactKeyword

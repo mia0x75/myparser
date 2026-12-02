@@ -208,11 +208,77 @@ func TestCreateUserRequireListPreservesSourceOrder(t *testing.T) {
 	if !ok {
 		t.Fatalf("parsed statement = %T, want *ast.CreateUserStmt", stmt)
 	}
-	if len(user.TslOptions) != 2 || user.TslOptions[0].Type != ast.Subject || user.TslOptions[1].Type != ast.Issuer {
-		t.Fatalf("stored REQUIRE options = %#v, want reverse storage for restore compatibility", user.TslOptions)
+	if len(user.TslOptions) != 2 || user.TslOptions[0].Type != ast.Issuer || user.TslOptions[1].Type != ast.Subject {
+		t.Fatalf("stored REQUIRE options = %#v, want source order", user.TslOptions)
 	}
 	want := "CREATE USER `operator`@`%` REQUIRE ISSUER 'issuer-a' AND SUBJECT 'subject-b'"
 	if got := restoreStmt(t, stmt); got != want {
 		t.Fatalf("Restore() = %q, want %q", got, want)
+	}
+}
+
+func TestCreateUserRequireListPermutations(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		clause string
+		want   []int
+	}{
+		{"issuer_subject_cipher", "ISSUER 'a' AND SUBJECT 'b' AND CIPHER 'c'", []int{ast.Issuer, ast.Subject, ast.Cipher}},
+		{"cipher_issuer_subject", "CIPHER 'c' AND ISSUER 'a' AND SUBJECT 'b'", []int{ast.Cipher, ast.Issuer, ast.Subject}},
+		{"subject_cipher_issuer", "SUBJECT 'b' AND CIPHER 'c' AND ISSUER 'a'", []int{ast.Subject, ast.Cipher, ast.Issuer}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stmt := mustParseOne(t, "CREATE USER 'operator' REQUIRE "+tc.clause).(*ast.CreateUserStmt)
+			if len(stmt.TslOptions) != len(tc.want) {
+				t.Fatalf("REQUIRE option count = %d, want %d", len(stmt.TslOptions), len(tc.want))
+			}
+			for i, want := range tc.want {
+				if stmt.TslOptions[i].Type != want {
+					t.Fatalf("REQUIRE option %d = %v, want %v", i, stmt.TslOptions[i].Type, want)
+				}
+			}
+			want := "CREATE USER `operator`@`%` REQUIRE " + tc.clause
+			if got := restoreStmt(t, stmt); got != want {
+				t.Fatalf("Restore() = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestCreateUserRequireLongList(t *testing.T) {
+	const pairs = 1024
+	sql := "CREATE USER 'operator' REQUIRE " + strings.Repeat("ISSUER 'a' AND SUBJECT 'b' AND ", pairs) + "CIPHER 'c'"
+	p := parser.New()
+	stmt, err := p.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := stmt.(*ast.CreateUserStmt)
+	if len(user.TslOptions) != pairs*2+1 {
+		t.Fatalf("REQUIRE option count = %d", len(user.TslOptions))
+	}
+	for i, option := range user.TslOptions[:pairs*2] {
+		want := ast.Issuer
+		if i%2 != 0 {
+			want = ast.Subject
+		}
+		if option.Type != want {
+			t.Fatalf("REQUIRE option %d = %d, want %d", i, option.Type, want)
+		}
+	}
+	if user.TslOptions[pairs*2].Type != ast.Cipher {
+		t.Fatal("final CIPHER option was not retained")
+	}
+	if span := stmt.Span(); int(span.Start) != 0 || int(span.End) != len(sql) {
+		t.Fatalf("statement span = %v", span)
+	}
+	if got, want := restoreStmt(t, stmt), "CREATE USER `operator`@`%` REQUIRE "+strings.TrimPrefix(sql, "CREATE USER 'operator' REQUIRE "); got != want {
+		t.Fatal("long REQUIRE list changed order during Restore")
+	}
+	if _, err := p.ParseOneStmt(sql + " AND"); err == nil {
+		t.Fatal("unfinished REQUIRE list accepted")
+	}
+	if _, err := p.ParseOneStmt("SELECT 1"); err != nil {
+		t.Fatalf("parser could not be reused after an unfinished list: %v", err)
 	}
 }
