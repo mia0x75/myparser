@@ -9,7 +9,7 @@ all: verify
 build: ## Build all packages
 	go build ./...
 
-test: ## Run unit tests
+test: ## Run all tests (parser coverage: make coverage)
 	go test ./...
 
 coverage: ## Measure parser coverage through the external tests package

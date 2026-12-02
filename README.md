@@ -158,7 +158,8 @@ programs, but parsing does not reject every undeclared variable use.
 
 ```sh
 make build           # Build all packages
-make test            # Run unit tests
+make test            # Run all tests
+make coverage        # Measure parser coverage through tests/
 make race            # Race detection with randomized test order
 make vet             # Go static analysis
 make lint            # Pinned golangci-lint
