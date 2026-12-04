@@ -52,3 +52,15 @@ func columnRef(name ast.QualifiedName, span loc.Span) *ast.ColumnRef {
 }
 
 func namePointer(name ast.QualifiedName) *ast.QualifiedName { return &name }
+
+func syntaxIdentParts(l yyLexer, name string, span loc.Span) (string, loc.Span) {
+	ident := syntaxIdent(l, name, span)
+	return ident.Name, ident.Span
+}
+
+func syntaxIdentFromParts(l yyLexer, name string, span loc.Span) lex.Ident {
+	if !span.Valid() || span.Empty() {
+		return lex.Ident{Name: name, Span: span}
+	}
+	return syntaxIdent(l, name, span)
+}

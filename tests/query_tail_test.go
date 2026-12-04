@@ -85,6 +85,135 @@ func TestQueryTailPreservation(t *testing.T) {
 	})
 }
 
+func TestSubquerySourceTextAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, expression, queryText, fieldText string
+		parameters                             int
+	}{
+		{"select", "(SELECT ? + `列`   )", "SELECT ? + `列`   ", "? + `列`", 1},
+		{"set operation", "(SELECT ? UNION SELECT ?)", "SELECT ? UNION SELECT ?", "", 2},
+		{"with", "(WITH `名` AS (SELECT ?) SELECT * FROM `名`)", "WITH `名` AS (SELECT ?) SELECT * FROM `名`", "", 1},
+		{"nested tail", "((SELECT ?) LIMIT ?)", "(SELECT ?) LIMIT ?", "", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := "SELECT " + tc.expression
+			p := parser.New()
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("SELECT ((SELECT ?) LIMIT"); err == nil {
+				t.Fatal("accepted incomplete nested tail")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatal("parameter state was not reset")
+			}
+			sub := node.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.SubqueryExpr)
+			if raw, err := sub.Span().Slice(sql); err != nil || raw != tc.expression {
+				t.Fatalf("subquery raw=%q, want %q, error=%v", raw, tc.expression, err)
+			}
+			if sub.Query.Text() != tc.queryText {
+				t.Fatalf("query text=%q, want %q", sub.Query.Text(), tc.queryText)
+			}
+			if tc.fieldText != "" {
+				field := sub.Query.(*ast.SelectStmt).Fields.Items[0]
+				if field.Text() != tc.fieldText {
+					t.Fatalf("field text=%q, want %q", field.Text(), tc.fieldText)
+				}
+			}
+			markers := map[int]bool{}
+			if _, ok := sub.Accept(syntaxVisitor{enter: func(n ast.Node) (ast.Node, bool) {
+				if param, ok := n.(*ast.ParamMarkerExpr); ok {
+					if raw, err := param.Span().Slice(sql); err != nil || raw != "?" || markers[param.Index] {
+						t.Fatalf("parameter=%#v raw=%q error=%v", param, raw, err)
+					}
+					markers[param.Index] = true
+				}
+				return n, false
+			}}); !ok || len(markers) != tc.parameters {
+				t.Fatalf("visitor ok=%v parameters=%v, want %d", ok, markers, tc.parameters)
+			}
+			for i := range tc.parameters {
+				if !markers[i] {
+					t.Fatalf("missing parameter %d", i)
+				}
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained subquery changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
+func TestParenthesizedTailPartsAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, suffix string
+		order, limit bool
+		parameters   int
+	}{
+		{"order lock into", "ORDER BY ? LIMIT ? FOR UPDATE OF `名` NOWAIT INTO @a", true, true, 3},
+		{"order into lock", "ORDER BY ? LIMIT ? INTO @a FOR UPDATE OF `名` NOWAIT", true, true, 3},
+		{"limit lock into", "LIMIT ? FOR UPDATE OF `名` NOWAIT INTO @a", false, true, 2},
+		{"limit into lock", "LIMIT ? INTO @a FOR UPDATE OF `名` NOWAIT", false, true, 2},
+		{"lock into", "FOR UPDATE OF `名` NOWAIT INTO @a", false, false, 1},
+		{"into lock", "INTO @a FOR UPDATE OF `名` NOWAIT", false, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := "(SELECT ? FROM `名`) " + tc.suffix
+			p := parser.New()
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("(SELECT ?) LIMIT"); err == nil {
+				t.Fatal("accepted incomplete tail")
+			}
+			if _, err := p.ParseOneStmt("SELECT ?"); err != nil {
+				t.Fatal(err)
+			}
+			tail := node.(*ast.QueryTailStmt)
+			if !tail.Parenthesized || (tail.Tail.OrderBy != nil) != tc.order || (tail.Tail.Limit != nil) != tc.limit || tail.Into == nil {
+				t.Fatalf("tail=%#v", tail)
+			}
+			if tail.LockTp != ast.SelectLockForUpdate || tail.LockWaitPolicy != ast.SelectLockWaitNoWait || len(tail.LockedTables) != 1 {
+				t.Fatalf("lock type=%v wait=%v tables=%v", tail.LockTp, tail.LockWaitPolicy, tail.LockedTables)
+			}
+			name := tail.LockedTables[0].Name.Parts[0]
+			if raw, err := name.Span.Slice(sql); err != nil || raw != "`名`" || name.Name != "名" || name.Raw != raw {
+				t.Fatalf("lock name=%#v raw=%q error=%v", name, raw, err)
+			}
+			if raw, err := tail.Span().Slice(sql); err != nil || raw != sql {
+				t.Fatalf("tail raw=%q error=%v", raw, err)
+			}
+			markers := map[int]bool{}
+			targets := 0
+			if _, ok := tail.Accept(syntaxVisitor{enter: func(n ast.Node) (ast.Node, bool) {
+				switch n := n.(type) {
+				case *ast.ParamMarkerExpr:
+					if raw, err := n.Span().Slice(sql); err != nil || raw != "?" || markers[n.Index] {
+						t.Fatalf("parameter=%#v raw=%q error=%v", n, raw, err)
+					}
+					markers[n.Index] = true
+				case *ast.VariableTarget:
+					targets++
+				}
+				return n, false
+			}}); !ok || len(markers) != tc.parameters || targets != 1 {
+				t.Fatalf("visitor ok=%v parameters=%v targets=%d", ok, markers, targets)
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained tail changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 func TestQueryTailVisitors(t *testing.T) {
 	cases := []struct {
 		src     string

@@ -4,10 +4,144 @@ import (
 	"testing"
 
 	dialectast "github.com/mia0x75/myparser/ast"
+	"github.com/mia0x75/myparser/mysql"
 	"github.com/mia0x75/myparser/parser"
 	pkast "github.com/mia0x75/parserkit/ast"
 	"github.com/mia0x75/parserkit/lex"
 )
+
+func TestQueryHeadClausesAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, from string
+		hasFrom    bool
+	}{
+		{"no from", "", false},
+		{"dual", " FROM DUAL", false},
+		{"table", " FROM `名`", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := "SELECT ? + 1" + tc.from + " WHERE ? GROUP BY ? HAVING ? WINDOW `窗` AS (PARTITION BY ?)"
+			p := parser.New()
+			p.EnableWindowFunc(true)
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("SELECT ? FROM"); err == nil {
+				t.Fatal("accepted incomplete FROM")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered.(*dialectast.SelectStmt).Fields.Items[0].Expr.(*dialectast.ParamMarkerExpr).Index != 0 {
+				t.Fatal("parameter state was not reset")
+			}
+			stmt := node.(*dialectast.SelectStmt)
+			if (stmt.From != nil) != tc.hasFrom || stmt.Where == nil || stmt.GroupBy == nil || stmt.Having == nil || len(stmt.WindowSpecs) != 1 {
+				t.Fatalf("select core=%#v", stmt)
+			}
+			if tc.from != "" && stmt.Fields.Items[0].Text() != "? + 1" {
+				t.Fatalf("field text=%q", stmt.Fields.Items[0].Text())
+			}
+			if raw, err := stmt.Span().Slice(sql); err != nil || raw != sql {
+				t.Fatalf("query raw=%q error=%v", raw, err)
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained query changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
+func TestQueryIntoConstructionAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, into string
+		kind       dialectast.SelectIntoType
+	}{
+		{"variables", "INTO @a, v", dialectast.SelectIntoVarList},
+		{"outfile", "INTO OUTFILE '文' CHARACTER SET utf8mb4 FIELDS TERMINATED BY ',' LINES TERMINATED BY '|'", dialectast.SelectIntoOutfile},
+		{"dumpfile", "INTO DUMPFILE '文'", dialectast.SelectIntoDumpfile},
+	} {
+		for _, head := range []bool{true, false} {
+			name := tc.name + " tail"
+			if head {
+				name = tc.name + " head"
+			}
+			t.Run(name, func(t *testing.T) {
+				sql := "SELECT ? FROM `名` " + tc.into
+				if head {
+					sql = "SELECT ? " + tc.into + " FROM `名`"
+				}
+				p := parser.New()
+				node, err := p.ParseOneStmt(sql)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before := restoreStmt(t, node)
+				if _, err := p.ParseOneStmt("SELECT ? INTO"); err == nil {
+					t.Fatal("accepted incomplete INTO")
+				}
+				if _, err := p.ParseOneStmt("SELECT ?"); err != nil {
+					t.Fatal(err)
+				}
+				into := node.(*dialectast.SelectStmt).Into
+				if into.Tp != tc.kind || into.BeforeFrom != head {
+					t.Fatalf("into=%#v", into)
+				}
+				if raw, err := into.Span().Slice(sql); err != nil || raw != tc.into {
+					t.Fatalf("into raw=%q, want %q, error=%v", raw, tc.into, err)
+				}
+				if tc.kind == dialectast.SelectIntoVarList {
+					if len(into.Targets) != 2 || into.Targets[0].Kind != dialectast.VariableTargetUser || into.Targets[1].Kind != dialectast.VariableTargetLocal {
+						t.Fatalf("targets=%#v", into.Targets)
+					}
+				} else if into.FileName != "文" {
+					t.Fatalf("filename=%q", into.FileName)
+				}
+				if tc.kind == dialectast.SelectIntoOutfile && (into.Charset != "utf8mb4" || into.Fields.Terminated != "," || into.Lines.Terminated != "|") {
+					t.Fatalf("outfile=%#v", into)
+				}
+				if got := restoreStmt(t, node); got != before {
+					t.Fatalf("retained INTO changed: %q, want %q", got, before)
+				}
+			})
+		}
+	}
+}
+
+func TestQueryHeadOptionsTableAndAnalyse(t *testing.T) {
+	t.Run("options", func(t *testing.T) {
+		stmt := mustParseOne(t, "SELECT /*+ MAX_EXECUTION_TIME(7) */ HIGH_PRIORITY SQL_NO_CACHE SQL_SMALL_RESULT DISTINCT ? FROM `名`").(*dialectast.SelectStmt)
+		if !stmt.Distinct || stmt.Priority != mysql.HighPriority || stmt.SQLCache || !stmt.SQLSmallResult || len(stmt.TableHints) != 1 {
+			t.Fatalf("select options=%#v", stmt)
+		}
+		if hint := stmt.TableHints[0]; hint.Kind != dialectast.OptimizerHintMaxExecutionTime || hint.MaxExecutionTime != 7 {
+			t.Fatalf("hint=%#v", hint)
+		}
+	})
+	t.Run("table", func(t *testing.T) {
+		const sql = "TABLE `名`"
+		stmt := mustParseOne(t, sql).(*dialectast.TableStmt)
+		if stmt.Table.TableRefCore().Name.Parts[0].Name != "名" {
+			t.Fatalf("table=%#v", stmt.Table)
+		}
+		if raw, err := stmt.Span().Slice(sql); err != nil || raw != sql {
+			t.Fatalf("table raw=%q error=%v", raw, err)
+		}
+	})
+	t.Run("analyse", func(t *testing.T) {
+		const sql = "SELECT ? FROM `名` PROCEDURE ANALYSE(?, ?)"
+		stmt := mustParseOne(t, sql).(*dialectast.SelectStmt)
+		if len(stmt.ProcedureAnalyse.Args) != 2 || stmt.ProcedureAnalyse.Args[0].(*dialectast.ParamMarkerExpr).Index != 1 || stmt.ProcedureAnalyse.Args[1].(*dialectast.ParamMarkerExpr).Index != 2 {
+			t.Fatalf("analyse=%#v", stmt.ProcedureAnalyse)
+		}
+		if raw, err := stmt.ProcedureAnalyse.Span().Slice(sql); err != nil || raw != "PROCEDURE ANALYSE(?, ?)" {
+			t.Fatalf("analyse raw=%q error=%v", raw, err)
+		}
+	})
+}
 
 func TestParseSharedQueryCore(t *testing.T) {
 	const query = `WITH q AS (SELECT id FROM source) SELECT t.id, q.id FROM target AS t JOIN q ON t.id = q.id WHERE t.id > 0 GROUP BY t.id, q.id HAVING COUNT(*) > 0 ORDER BY t.id LIMIT 3`

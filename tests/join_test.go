@@ -11,6 +11,79 @@ import (
 	"github.com/mia0x75/parserkit/loc"
 )
 
+func TestJoinConstructionAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, from string
+		kind       pkast.JoinType
+		on, using  bool
+		natural    bool
+		straight   bool
+	}{
+		{name: "single", from: "`表`", kind: pkast.JoinTypeUnknown},
+		{name: "comma", from: "`表`,b", kind: pkast.JoinTypeInner},
+		{name: "cross", from: "`表` CROSS JOIN b", kind: pkast.JoinTypeInner},
+		{name: "inner on", from: "`表` JOIN b ON ?=?", kind: pkast.JoinTypeInner, on: true},
+		{name: "inner using", from: "`表` JOIN b USING (`列.点`)", kind: pkast.JoinTypeInner, using: true},
+		{name: "left on", from: "`表` LEFT OUTER JOIN b ON ?=?", kind: pkast.JoinTypeLeft, on: true},
+		{name: "right using", from: "`表` RIGHT JOIN b USING (`列.点`)", kind: pkast.JoinTypeRight, using: true},
+		{name: "natural", from: "`表` NATURAL JOIN b", kind: pkast.JoinTypeInner, natural: true},
+		{name: "natural inner", from: "`表` NATURAL INNER JOIN b", kind: pkast.JoinTypeInner, natural: true},
+		{name: "natural left", from: "`表` NATURAL LEFT JOIN b", kind: pkast.JoinTypeLeft, natural: true},
+		{name: "straight", from: "`表` STRAIGHT_JOIN b", kind: pkast.JoinTypeInner, straight: true},
+		{name: "straight on", from: "`表` STRAIGHT_JOIN b ON ?=?", kind: pkast.JoinTypeInner, on: true, straight: true},
+		{name: "straight using", from: "`表` STRAIGHT_JOIN b USING (`列.点`)", kind: pkast.JoinTypeInner, using: true, straight: true},
+		{name: "grouped right", from: "`表` JOIN (b LEFT JOIN c ON ?=?)", kind: pkast.JoinTypeInner},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := "SELECT ? FROM " + tc.from + " WHERE ?"
+			p := parser.New()
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("SELECT ? FROM t JOIN"); err == nil {
+				t.Fatal("accepted join without right operand")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatal("parameter state was not reset")
+			}
+			join := node.(*ast.SelectStmt).From.FromClauseCore().Table.(*ast.JoinExpr)
+			if join.Type != tc.kind || join.Natural != tc.natural || join.StraightJoin != tc.straight || (join.On != nil) != tc.on {
+				t.Fatalf("join=%#v", join)
+			}
+			if raw, err := join.Span().Slice(sql); err != nil || raw != tc.from {
+				t.Fatalf("join raw=%q, want %q, error=%v", raw, tc.from, err)
+			}
+			if (join.Right == nil) != (tc.name == "single") || (len(join.Using) == 1) != tc.using {
+				t.Fatalf("join operands/USING=%#v", join)
+			}
+			if tc.using {
+				id := join.Using[0].Parts[0]
+				if len(join.Using[0].Parts) != 1 || id.Name != "列.点" || id.Raw != "`列.点`" || id.Quote != lex.QuoteBacktick {
+					t.Fatalf("using identifier=%#v", id)
+				}
+				if raw, err := id.Span.Slice(sql); err != nil || raw != "`列.点`" {
+					t.Fatalf("using raw=%q error=%v", raw, err)
+				}
+			}
+			if tc.on {
+				on := join.On.(*ast.BinaryOperationExpr)
+				if on.Left.(*ast.ParamMarkerExpr).Index != 1 || on.Right.(*ast.ParamMarkerExpr).Index != 2 {
+					t.Fatal("lost ON parameter order")
+				}
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained join changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 func TestJoinSyntaxSpans(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

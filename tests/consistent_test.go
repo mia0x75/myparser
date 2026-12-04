@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestKeywordConsistent(t *testing.T) {
 	}
 	content := string(data)
 
-	keywords := extractTokenNames(content, "// Keyword tokens", "// Internal tokens")
+	keywords := extractTokenNames(content, "// Reserved Keywords", "// Virtual Tokens")
 	for k, v := range keywordAliases {
 		if k == v {
 			t.Fatalf("expected true")
@@ -39,7 +40,7 @@ func TestKeywordConsistent(t *testing.T) {
 	}
 
 	classified := make(map[string]bool)
-	for _, marker := range []string{"\nUnReservedKeyword:", "\nNotKeywordToken:"} {
+	for _, marker := range []string{"\nUnreservedKeyword:", "\nNotKeywordToken:"} {
 		for _, name := range extractIdentifiersFromCollectionDef(content, marker) {
 			position := sort.SearchStrings(keywords, name)
 			if position == len(keywords) || keywords[position] != name || classified[name] {
@@ -81,6 +82,12 @@ func extractTokenNames(content, startMarker, endMarker string) []string {
 			continue
 		}
 		fields := strings.Fields(t)
+		if len(fields) > 0 && fields[0] == "%token" {
+			fields = fields[1:]
+		}
+		if len(fields) > 0 && strings.HasPrefix(fields[0], "<") {
+			fields = fields[1:]
+		}
 		if len(fields) == 0 {
 			continue
 		}
@@ -88,6 +95,24 @@ func extractTokenNames(content, startMarker, endMarker string) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+func TestExtractTokenNamesDeclarationGroups(t *testing.T) {
+	content := `// Reserved Keywords
+%token <text> selectKeyword 1 /* "SELECT" */
+// Nonreserved Keywords
+// Keyword tokens
+%token <text> accountKeyword 2 /* "ACCOUNT" */
+windowKeyword 3 /* "WINDOW" */
+%token <text> countFunction 4
+// Virtual Tokens
+%token invalidToken 5 /* "lexer error" */
+`
+	got := extractTokenNames(content, "// Reserved Keywords", "// Virtual Tokens")
+	want := []string{"accountKeyword", "selectKeyword", "windowKeyword"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
 }
 
 func extractIdentifiersFromCollectionDef(content, startMarker string) []string {

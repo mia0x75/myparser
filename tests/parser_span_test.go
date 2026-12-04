@@ -6,6 +6,7 @@ import (
 
 	"github.com/mia0x75/myparser/ast"
 	parserpkg "github.com/mia0x75/myparser/parser"
+	pkast "github.com/mia0x75/parserkit/ast"
 	"github.com/mia0x75/parserkit/loc"
 )
 
@@ -67,6 +68,124 @@ func TestWindowFrameNodeSpans(t *testing.T) {
 				t.Fatalf("span %v selects %q, want %q", span, got, tc.text)
 			}
 		})
+	}
+}
+
+func TestWindowConstructionOffsetsAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, clause, start, end string
+		kind                     ast.FrameType
+		exclusion                pkast.WindowFrameExclusion
+		parameters               int
+	}{
+		{"string", "ROWS BETWEEN '2' PRECEDING AND '3' FOLLOWING", "'2' PRECEDING", "'3' FOLLOWING", ast.Rows, pkast.WindowFrameExcludeNone, 0},
+		{"interval", "RANGE BETWEEN INTERVAL ? DAY PRECEDING AND INTERVAL ? DAY FOLLOWING", "INTERVAL ? DAY PRECEDING", "INTERVAL ? DAY FOLLOWING", ast.Ranges, pkast.WindowFrameExcludeNone, 2},
+		{"parameters", "ROWS BETWEEN ? PRECEDING AND ? FOLLOWING", "? PRECEDING", "? FOLLOWING", ast.Rows, pkast.WindowFrameExcludeNone, 2},
+		{"numeric", "ROWS BETWEEN 2 PRECEDING AND 3 FOLLOWING", "2 PRECEDING", "3 FOLLOWING", ast.Rows, pkast.WindowFrameExcludeNone, 0},
+		{"unbounded", "ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING", "UNBOUNDED PRECEDING", "UNBOUNDED FOLLOWING", ast.Rows, pkast.WindowFrameExcludeNone, 0},
+		{"shorthand", "ROWS 2 PRECEDING", "2 PRECEDING", "", ast.Rows, pkast.WindowFrameExcludeNone, 0},
+		{"current", "ROWS CURRENT ROW", "CURRENT ROW", "", ast.Rows, pkast.WindowFrameExcludeNone, 0},
+		{"exclude current", "ROWS CURRENT ROW EXCLUDE CURRENT ROW", "CURRENT ROW", "", ast.Rows, pkast.WindowFrameExcludeCurrentRow, 0},
+		{"exclude group", "GROUPS CURRENT ROW EXCLUDE GROUP", "CURRENT ROW", "", ast.Groups, pkast.WindowFrameExcludeGroup, 0},
+		{"exclude ties", "ROWS CURRENT ROW EXCLUDE TIES", "CURRENT ROW", "", ast.Rows, pkast.WindowFrameExcludeTies, 0},
+		{"exclude none", "ROWS CURRENT ROW EXCLUDE NO OTHERS", "CURRENT ROW", "", ast.Rows, pkast.WindowFrameExcludeNoOthers, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := "SELECT SUM(`列`) OVER (" + tc.clause + ") FROM `名`"
+			p := parserpkg.New()
+			p.EnableWindowFunc(true)
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("SELECT SUM(?) OVER (ROWS BETWEEN ? PRECEDING AND)"); err == nil {
+				t.Fatal("accepted incomplete frame")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatal("parameter state was not reset")
+			}
+			frame := node.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.WindowFuncExpr).Spec.Frame.(*ast.FrameClause)
+			if frame.Type != tc.kind || frame.Exclusion != tc.exclusion || frame.TypeOffset != strings.Index(sql, tc.clause) {
+				t.Fatalf("frame=%#v", frame)
+			}
+			if raw, err := frame.Span().Slice(sql); err != nil || raw != tc.clause {
+				t.Fatalf("frame raw=%q, want %q, error=%v", raw, tc.clause, err)
+			}
+			wantExclusionOffset := 0
+			if tc.exclusion != pkast.WindowFrameExcludeNone {
+				wantExclusionOffset = strings.Index(sql, "EXCLUDE")
+			}
+			if frame.ExclusionOffset != wantExclusionOffset {
+				t.Fatalf("exclusion offset=%d, want %d", frame.ExclusionOffset, wantExclusionOffset)
+			}
+			parameters := 0
+			for i, raw := range []string{tc.start, tc.end} {
+				bound := frame.Extent.Start.(*ast.FrameBound)
+				if i == 1 {
+					bound = frame.Extent.End.(*ast.FrameBound)
+				}
+				if raw == "" {
+					if bound.Type != ast.CurrentRow || bound.Span().Valid() {
+						t.Fatalf("synthetic endpoint=%#v", bound)
+					}
+					continue
+				}
+				if got, err := bound.Span().Slice(sql); err != nil || got != raw {
+					t.Fatalf("bound raw=%q, want %q, error=%v", got, raw, err)
+				}
+				wantExprOffset := 0
+				if strings.HasPrefix(raw, "'") {
+					wantExprOffset = strings.Index(sql, raw)
+				}
+				if bound.ExprOffset != wantExprOffset || bound.Unbounded != strings.HasPrefix(raw, "UNBOUNDED") {
+					t.Fatalf("bound metadata=%#v", bound)
+				}
+				if strings.HasPrefix(raw, "INTERVAL") {
+					if unit, err := bound.Unit.Span.Slice(sql); err != nil || unit != "DAY" || bound.Unit.Name != "DAY" {
+						t.Fatalf("interval unit=%#v raw=%q error=%v", bound.Unit, unit, err)
+					}
+				}
+				if param, ok := bound.Expr.(*ast.ParamMarkerExpr); ok {
+					if got, err := param.Span().Slice(sql); err != nil || got != "?" || param.Index != parameters {
+						t.Fatalf("bound parameter=%#v raw=%q error=%v", param, got, err)
+					}
+					parameters++
+				}
+			}
+			if parameters != tc.parameters {
+				t.Fatalf("parameters=%d, want %d", parameters, tc.parameters)
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained frame changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
+func TestNamedWindowConstructionSpan(t *testing.T) {
+	const sql = "SELECT SUM(`列`) OVER `窗` FROM `名` WINDOW `窗` AS (ROWS 2 PRECEDING)"
+	p := parserpkg.New()
+	p.EnableWindowFunc(true)
+	node, err := p.ParseOneStmt(sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt := node.(*ast.SelectStmt)
+	alias := &stmt.Fields.Items[0].Expr.(*ast.WindowFuncExpr).Spec
+	definition := stmt.WindowSpecs[0].(*ast.WindowSpec)
+	if !alias.OnlyAlias || alias.Name.Name != "窗" || alias.Ref.Span.Valid() || definition.Name.Name != "窗" {
+		t.Fatalf("alias=%#v definition=%#v", alias, definition)
+	}
+	if raw, err := definition.Span().Slice(sql); err != nil || raw != "`窗` AS (ROWS 2 PRECEDING)" {
+		t.Fatalf("definition raw=%q error=%v", raw, err)
+	}
+	if raw, err := alias.Span().Slice(sql); err != nil || raw != "OVER `窗`" {
+		t.Fatalf("alias raw=%q error=%v", raw, err)
 	}
 }
 

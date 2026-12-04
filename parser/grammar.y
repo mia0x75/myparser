@@ -1,15 +1,14 @@
 // MySQL and MariaDB grammar for Go.
 // This grammar is compatible with goyacc (golang.org/x/tools/cmd/goyacc).
 //
-// To generate the parser and preserve spans:
-//   make generate
+// Regenerate from the module root with goyacc v0.52.0 and yaccspan:
+//   go generate ./parser
 
 %{
 package parser
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -25,15 +24,6 @@ import (
 	"github.com/mia0x75/myparser/opcode"
 )
 
-type createTableParts struct {
-	elements    []ast.Node
-	options     []*ast.TableOption
-	query       ast.QueryNode
-	referTable  *ast.TableName
-	partition   *ast.PartitionOptions
-	onDuplicate ast.OnDuplicateKeyHandlingType
-}
-
 %}
 
 // Semantic values
@@ -41,1539 +31,831 @@ type createTableParts struct {
 	// Shared values.
 	span                     loc.Span
 	text                     string
-	expression               ast.ExprNode
-	expressions              []ast.ExprNode
-	selectItems              []*ast.SelectItem
-	statements               []ast.StmtNode
+	expr               ast.ExprNode
+	exprList              []ast.ExprNode
+	selectItemList              []*ast.SelectItem
+	stmtList               []ast.StmtNode
+	node                     ast.Node
 
 	// Dialect-specific values.
 	offset                   int
-	statement                ast.StmtNode
+	stmt                ast.StmtNode
 	value                    interface{}
+	nameSpan                 loc.Span
+	frameExtent              ast.FrameExtent
+	weightStringLevel        ast.WeightStringLevel
+	transactionOptions       ast.TransactionOptions
+	queryTailParts           parenQueryTailShape
+	triggerOrderParts        triggerOrderParts
 }
-
-// Literal and operator tokens
-%token <text>
-	charsetIntroducerToken                     57347 /* "UNDERSCORE_CHARSET" */
-	concatenationToken                         57355 /* "||" */
-	doubleAtIdentifierToken                    57350 /* "identifier with double leading at" */
-	hintBeginToken                             57352 /* "hintBegin is a virtual token for optimizer hint grammar" */
-	hintEndToken                               57353 /* "hintEnd is a virtual token for optimizer hint grammar" */
-	identifierToken                            57346 /* "identifier" */
-	invalidToken                               57351 /* "a special token never used by parser, used by lexer to indicate error" */
-	logicalAndToken                            57354 /* "&&" */
-	logicalOrToken                             57709
-	singleAtIdentifierToken                    57349 /* "identifier with single leading at" */
-	stringLiteralToken                         57348 /* "string literal" */
-%token <value>
-	assignmentToken                            58089 /* ":=" */
-	bitClearToken                              58088 /* "&^" */
-	bitLiteralToken                            58087 /* "bit literal" */
-	decimalLiteralToken                        58084 /* "decimal literal" */
-	equalToken                                 58090 /* "=" */
-	floatLiteralToken                          58083 /* "floating-point literal" */
-	greaterEqualToken                          58091 /* ">=" */
-	hexLiteralToken                            58086 /* "hexadecimal literal" */
-	integerLiteralToken                        58085 /* "integer literal" */
-	jsonExtractToken                           58093 /* "->" */
-	jsonUnquoteExtractToken                    58094 /* "->>" */
-	lessEqualToken                             58092 /* "<=" */
-	notEqualAngleToken                         58097 /* "<>" */
-	notEqualToken                              58096 /* "!=" */
-	nullSafeEqualToken                         58098 /* "<=>" */
-	parameterToken                             58099 /* "?" */
-	rangeDotsToken                             58101 /* ".." */
-	shiftLeftToken                             58095 /* "<<" */
-	shiftRightToken                            58100 /* ">>" */
-
-// Keyword tokens
-%token <text>
-	accountKeyword                             57586 /* "ACCOUNT" */
-	actionKeyword                              57587 /* "ACTION" */
-	addKeyword                                 57356 /* "ADD" */
-	adddateKeyword                             58010 /* "ADDDATE" */
-	afterKeyword                               57588 /* "AFTER" */
-	againstKeyword                             57568 /* "AGAINST" */
-	aggregateKeyword                           57851 /* "AGGREGATE" */
-	algorithmKeyword                           57590 /* "ALGORITHM" */
-	allKeyword                                 57357 /* "ALL" */
-	alterKeyword                               57358 /* "ALTER" */
-	alwaysKeyword                              57589 /* "ALWAYS" */
-	analyseKeyword                             57999 /* "ANALYSE" */
-	analyzeKeyword                             57359 /* "ANALYZE" */
-	andKeyword                                 57360 /* "AND" */
-	anyKeyword                                 57591 /* "ANY" */
-	arrayKeyword                               57914 /* "ARRAY" */
-	asKeyword                                  57361 /* "AS" */
-	ascKeyword                                 57362 /* "ASC" */
-	asciiKeyword                               57592 /* "ASCII" */
-	assignGtidsToAnonymousTransactionsKeyword  57971 /* "ASSIGN_GTIDS_TO_ANONYMOUS_TRANSACTIONS" */
-	atKeyword                                  57795 /* "AT" */
-	atomicKeyword                              57813 /* "ATOMIC" */
-	autoIncrementKeyword                       57593 /* "AUTO_INCREMENT" */
-	autoextendSizeKeyword                      57868 /* "AUTOEXTEND_SIZE" */
-	avgKeyword                                 57595 /* "AVG" */
-	avgRowLengthKeyword                        57594 /* "AVG_ROW_LENGTH" */
-	backupKeyword                              57596 /* "BACKUP" */
-	beforeKeyword                              57793 /* "BEFORE" */
-	beginKeyword                               57597 /* "BEGIN" */
-	betweenKeyword                             57363 /* "BETWEEN" */
-	bigintKeyword                              57364 /* "BIGINT" */
-	binaryKeyword                              57365 /* "BINARY" */
-	binlogKeyword                              57598 /* "BINLOG" */
-	bitAndKeyword                              58011 /* "BIT_AND" */
-	bitKeyword                                 57599 /* "BIT" */
-	bitOrKeyword                               58012 /* "BIT_OR" */
-	bitXorKeyword                              58013 /* "BIT_XOR" */
-	blobKeyword                                57366 /* "BLOB" */
-	blockKeyword                               57600 /* "BLOCK" */
-	boolKeyword                                57602 /* "BOOL" */
-	booleanKeyword                             57601 /* "BOOLEAN" */
-	bothKeyword                                57367 /* "BOTH" */
-	btreeKeyword                               57603 /* "BTREE" */
-	bucketsKeyword                             57794 /* "BUCKETS" */
-	byKeyword                                  57368 /* "BY" */
-	byteKeyword                                57605 /* "BYTE" */
-	cacheKeyword                               57845 /* "CACHE" */
-	callKeyword                                57369 /* "CALL" */
-	cascadeKeyword                             57370 /* "CASCADE" */
-	cascadedKeyword                            57606 /* "CASCADED" */
-	caseKeyword                                57371 /* "CASE" */
-	castKeyword                                58014 /* "CAST" */
-	chainKeyword                               57607 /* "CHAIN" */
-	changeKeyword                              57372 /* "CHANGE" */
-	channelKeyword                             57902 /* "CHANNEL" */
-	charKeyword                                57374 /* "CHAR" */
-	characterKeyword                           57373 /* "CHARACTER" */
-	charsetKeyword                             57608 /* "CHARSET" */
-	checkKeyword                               57375 /* "CHECK" */
-	checksumKeyword                            57609 /* "CHECKSUM" */
-	cipherKeyword                              57610 /* "CIPHER" */
-	cleanupKeyword                             57611 /* "CLEANUP" */
-	clientKeyword                              57612 /* "CLIENT" */
-	cloneKeyword                               57569 /* "CLONE" */
-	closeKeyword                               57814 /* "CLOSE" */
-	coalesceKeyword                            57613 /* "COALESCE" */
-	collateKeyword                             57376 /* "COLLATE" */
-	collationKeyword                           57614 /* "COLLATION" */
-	columnKeyword                              57377 /* "COLUMN" */
-	columnsKeyword                             57615 /* "COLUMNS" */
-	commentKeyword                             57616 /* "COMMENT" */
-	commitKeyword                              57617 /* "COMMIT" */
-	committedKeyword                           57618 /* "COMMITTED" */
-	compactKeyword                             57619 /* "COMPACT" */
-	completionKeyword                          57796 /* "COMPLETION" */
-	componentKeyword                           57570 /* "COMPONENT" */
-	compressedKeyword                          57620 /* "COMPRESSED" */
-	compressionKeyword                         57621 /* "COMPRESSION" */
-	concurrentKeyword                          57917 /* "CONCURRENT" */
-	conditionKeyword                           57815 /* "CONDITION" */
-	connectionKeyword                          57622 /* "CONNECTION" */
-	consistentKeyword                          57623 /* "CONSISTENT" */
-	constraintKeyword                          57378 /* "CONSTRAINT" */
-	containsKeyword                            57797 /* "CONTAINS" */
-	contextKeyword                             57624 /* "CONTEXT" */
-	continueKeyword                            57816 /* "CONTINUE" */
-	convertKeyword                             57379 /* "CONVERT" */
-	copyKeyword                                58015 /* "COPY" */
-	countKeyword                               58016 /* "COUNT" */
-	cpuKeyword                                 57625 /* "CPU" */
-	createKeyword                              57380 /* "CREATE" */
-	crossKeyword                               57381 /* "CROSS" */
-	cubeKeyword                                57860 /* "CUBE" */
-	cumeDistKeyword                            57382 /* "CUME_DIST" */
-	currentDateKeyword                         57383 /* "CURRENT_DATE" */
-	currentKeyword                             57626 /* "CURRENT" */
-	currentPosKeyword                          57993 /* "CURRENT_POS" */
-	currentRoleKeyword                         57387 /* "CURRENT_ROLE" */
-	currentTimeKeyword                         57384 /* "CURRENT_TIME" */
-	currentTimestampKeyword                    57385 /* "CURRENT_TIMESTAMP" */
-	currentUserKeyword                         57386 /* "CURRENT_USER" */
-	cursorKeyword                              57817 /* "CURSOR" */
-	curtimeKeyword                             58017 /* "CURTIME" */
-	cycleKeyword                               57846 /* "CYCLE" */
-	dataKeyword                                57628 /* "DATA" */
-	databaseKeyword                            57388 /* "DATABASE" */
-	databasesKeyword                           57389 /* "DATABASES" */
-	datafileKeyword                            57862 /* "DATAFILE" */
-	dateAddKeyword                             58018 /* "DATE_ADD" */
-	dateKeyword                                57629 /* "DATE" */
-	dateSubKeyword                             58019 /* "DATE_SUB" */
-	datetimeKeyword                            57630 /* "DATETIME" */
-	dayHourKeyword                             57390 /* "DAY_HOUR" */
-	dayKeyword                                 57627 /* "DAY" */
-	dayMicrosecondKeyword                      57391 /* "DAY_MICROSECOND" */
-	dayMinuteKeyword                           57392 /* "DAY_MINUTE" */
-	daySecondKeyword                           57393 /* "DAY_SECOND" */
-	deallocateKeyword                          57631 /* "DEALLOCATE" */
-	decimalKeyword                             57394 /* "DECIMAL" */
-	declareKeyword                             57818 /* "DECLARE" */
-	defaultAuthKeyword                         57991 /* "DEFAULT_AUTH" */
-	defaultKeyword                             57395 /* "DEFAULT" */
-	definerKeyword                             57632 /* "DEFINER" */
-	delayKeyWriteKeyword                       57633 /* "DELAY_KEY_WRITE" */
-	delayedKeyword                             57396 /* "DELAYED" */
-	deleteKeyword                              57397 /* "DELETE" */
-	denseRankKeyword                           57398 /* "DENSE_RANK" */
-	descKeyword                                57399 /* "DESC" */
-	describeKeyword                            57400 /* "DESCRIBE" */
-	deterministicKeyword                       57798 /* "DETERMINISTIC" */
-	diagnosticsKeyword                         57571 /* "DIAGNOSTICS" */
-	directoryKeyword                           57903 /* "DIRECTORY" */
-	disableKeyword                             57634 /* "DISABLE" */
-	discardKeyword                             57883 /* "DISCARD" */
-	distinctKeyword                            57401 /* "DISTINCT" */
-	distinctrowKeyword                         57402 /* "DISTINCTROW" */
-	divKeyword                                 57403 /* "DIV" */
-	doDomainIdsKeyword                         57976 /* "DO_DOMAIN_IDS" */
-	doKeyword                                  57635 /* "DO" */
-	doubleKeyword                              57404 /* "DOUBLE" */
-	dropKeyword                                57405 /* "DROP" */
-	dualKeyword                                57406 /* "DUAL" */
-	dumpfileKeyword                            57890 /* "DUMPFILE" */
-	duplicateKeyword                           57636 /* "DUPLICATE" */
-	dynamicKeyword                             57637 /* "DYNAMIC" */
-	eachKeyword                                57799 /* "EACH" */
-	elseKeyword                                57407 /* "ELSE" */
-	elseifKeyword                              57819 /* "ELSEIF" */
-	emptyKeyword                               57901 /* "EMPTY" */
-	enableKeyword                              57638 /* "ENABLE" */
-	enclosedKeyword                            57408 /* "ENCLOSED" */
-	endKeyword                                 57639 /* "END" */
-	endsKeyword                                57800 /* "ENDS" */
-	engineKeyword                              57640 /* "ENGINE" */
-	enginesKeyword                             57641 /* "ENGINES" */
-	enumKeyword                                57642 /* "ENUM" */
-	errorKeyword                               57566 /* "ERROR" */
-	errorsKeyword                              57783 /* "ERRORS" */
-	escapeKeyword                              57645 /* "ESCAPE" */
-	escapedKeyword                             57409 /* "ESCAPED" */
-	eventKeyword                               57643 /* "EVENT" */
-	eventsKeyword                              57644 /* "EVENTS" */
-	everyKeyword                               57801 /* "EVERY" */
-	exceptKeyword                              57412 /* "EXCEPT" */
-	exchangeKeyword                            57882 /* "EXCHANGE" */
-	excludeKeyword                             57646 /* "EXCLUDE" */
-	exclusiveKeyword                           57647 /* "EXCLUSIVE" */
-	executeKeyword                             57648 /* "EXECUTE" */
-	existsKeyword                              57410 /* "EXISTS" */
-	exitKeyword                                57820 /* "EXIT" */
-	expansionKeyword                           57572 /* "EXPANSION" */
-	expireKeyword                              57649 /* "EXPIRE" */
-	explainKeyword                             57411 /* "EXPLAIN" */
-	extendedKeyword                            57650 /* "EXTENDED" */
-	extentSizeKeyword                          57866 /* "EXTENT_SIZE" */
-	extractKeyword                             58020 /* "EXTRACT" */
-	falseKeyword                               57414 /* "FALSE" */
-	faultsKeyword                              57656 /* "FAULTS" */
-	fetchKeyword                               57821 /* "FETCH" */
-	fieldsKeyword                              57657 /* "FIELDS" */
-	fileBlockSizeKeyword                       57865 /* "FILE_BLOCK_SIZE" */
-	firstKeyword                               57658 /* "FIRST" */
-	firstValueKeyword                          57415 /* "FIRST_VALUE" */
-	fixedKeyword                               57659 /* "FIXED" */
-	floatKeyword                               57416 /* "FLOAT" */
-	flushKeyword                               57660 /* "FLUSH" */
-	followingKeyword                           57661 /* "FOLLOWING" */
-	followsKeyword                             57802 /* "FOLLOWS" */
-	forKeyword                                 57417 /* "FOR" */
-	forceKeyword                               57418 /* "FORCE" */
-	foreignKeyword                             57419 /* "FOREIGN" */
-	formatKeyword                              57662 /* "FORMAT" */
-	foundKeyword                               57822 /* "FOUND" */
-	fromKeyword                                57420 /* "FROM" */
-	fullKeyword                                57663 /* "FULL" */
-	fulltextKeyword                            57421 /* "FULLTEXT" */
-	functionKeyword                            57664 /* "FUNCTION" */
-	generateKeyword                            57997 /* "GENERATE" */
-	generatedKeyword                           57422 /* "GENERATED" */
-	geometryKeyword                            58000 /* "GEOMETRY" */
-	geometrycollectionKeyword                  58007 /* "GEOMETRYCOLLECTION" */
-	getFormatKeyword                           58021 /* "GET_FORMAT" */
-	getKeyword                                 57573 /* "GET" */
-	getMasterPublicKeyKeyword                  57958 /* "GET_MASTER_PUBLIC_KEY" */
-	getSourcePublicKeyKeyword                  57959 /* "GET_SOURCE_PUBLIC_KEY" */
-	globalKeyword                              57760 /* "GLOBAL" */
-	grantKeyword                               57423 /* "GRANT" */
-	grantsKeyword                              57665 /* "GRANTS" */
-	groupConcatKeyword                         58022 /* "GROUP_CONCAT" */
-	groupKeyword                               57424 /* "GROUP" */
-	groupsKeyword                              57425 /* "GROUPS" */
-	gtidOnlyKeyword                            57973 /* "GTID_ONLY" */
-	gtidsKeyword                               57574 /* "GTIDS" */
-	handlerKeyword                             57823 /* "HANDLER" */
-	hashKeyword                                57666 /* "HASH" */
-	havingKeyword                              57426 /* "HAVING" */
-	highPriorityKeyword                        57427 /* "HIGH_PRIORITY" */
-	hourKeyword                                57667 /* "HOUR" */
-	hourMicrosecondKeyword                     57428 /* "HOUR_MICROSECOND" */
-	hourMinuteKeyword                          57429 /* "HOUR_MINUTE" */
-	hourSecondKeyword                          57430 /* "HOUR_SECOND" */
-	identifiedKeyword                          57668 /* "IDENTIFIED" */
-	ifKeyword                                  57431 /* "IF" */
-	ignoreDomainIdsKeyword                     57977 /* "IGNORE_DOMAIN_IDS" */
-	ignoreKeyword                              57432 /* "IGNORE" */
-	ignoreServerIdsKeyword                     57975 /* "IGNORE_SERVER_IDS" */
-	immediateKeyword                           57651 /* "IMMEDIATE" */
-	importKeyword                              57884 /* "IMPORT" */
-	inKeyword                                  57433 /* "IN" */
-	incrementKeyword                           57843 /* "INCREMENT" */
-	indexKeyword                               57434 /* "INDEX" */
-	indexesKeyword                             57671 /* "INDEXES" */
-	inet4Keyword                               57788 /* "INET4" */
-	inet6Keyword                               57789 /* "INET6" */
-	infileKeyword                              57435 /* "INFILE" */
-	initialSizeKeyword                         57867 /* "INITIAL_SIZE" */
-	innerKeyword                               57436 /* "INNER" */
-	inoutKeyword                               57488 /* "INOUT" */
-	inplaceKeyword                             58024 /* "INPLACE" */
-	insertKeyword                              57441 /* "INSERT" */
-	installKeyword                             57575 /* "INSTALL" */
-	instanceKeyword                            57576 /* "INSTANCE" */
-	instantKeyword                             58025 /* "INSTANT" */
-	int1Keyword                                57443 /* "INT1" */
-	int2Keyword                                57444 /* "INT2" */
-	int3Keyword                                57445 /* "INT3" */
-	int4Keyword                                57446 /* "INT4" */
-	int8Keyword                                57447 /* "INT8" */
-	intKeyword                                 57442 /* "INT" */
-	integerKeyword                             57437 /* "INTEGER" */
-	internalKeyword                            58026 /* "INTERNAL" */
-	intersectKeyword                           57413 /* "INTERSECT" */
-	intervalKeyword                            57438 /* "INTERVAL" */
-	intoKeyword                                57439 /* "INTO" */
-	invisibleKeyword                           57895 /* "INVISIBLE" */
-	invokerKeyword                             57672 /* "INVOKER" */
-	ioKeyword                                  57673 /* "IO" */
-	ioThreadKeyword                            57904 /* "IO_THREAD" */
-	ipcKeyword                                 57674 /* "IPC" */
-	isKeyword                                  57440 /* "IS" */
-	isolationKeyword                           57669 /* "ISOLATION" */
-	issuerKeyword                              57670 /* "ISSUER" */
-	iterateKeyword                             57824 /* "ITERATE" */
-	joinKeyword                                57448 /* "JOIN" */
-	jsonKeyword                                57675 /* "JSON" */
-	jsonTableKeyword                           57565 /* "JSON_TABLE" */
-	keyBlockSizeKeyword                        57677 /* "KEY_BLOCK_SIZE" */
-	keyKeyword                                 57449 /* "KEY" */
-	keysKeyword                                57450 /* "KEYS" */
-	killKeyword                                57451 /* "KILL" */
-	lagKeyword                                 57452 /* "LAG" */
-	languageKeyword                            57803 /* "LANGUAGE" */
-	lastKeyword                                57679 /* "LAST" */
-	lastValueKeyword                           57453 /* "LAST_VALUE" */
-	lateralKeyword                             57564 /* "LATERAL" */
-	leadKeyword                                57454 /* "LEAD" */
-	leadingKeyword                             57455 /* "LEADING" */
-	leaveKeyword                               57825 /* "LEAVE" */
-	leavesKeyword                              57905 /* "LEAVES" */
-	leftKeyword                                57456 /* "LEFT" */
-	lessKeyword                                57680 /* "LESS" */
-	levelKeyword                               57681 /* "LEVEL" */
-	likeKeyword                                57457 /* "LIKE" */
-	limitKeyword                               57458 /* "LIMIT" */
-	linearKeyword                              57460 /* "LINEAR" */
-	linesKeyword                               57459 /* "LINES" */
-	linestringKeyword                          58002 /* "LINESTRING" */
-	loadKeyword                                57461 /* "LOAD" */
-	localKeyword                               57678 /* "LOCAL" */
-	localtimeKeyword                           57462 /* "LOCALTIME" */
-	localtimestampKeyword                      57463 /* "LOCALTIMESTAMP" */
-	lockKeyword                                57464 /* "LOCK" */
-	lockedKeyword                              57837 /* "LOCKED" */
-	logKeyword                                 57792 /* "LOG" */
-	logfileKeyword                             57873 /* "LOGFILE" */
-	logsKeyword                                57791 /* "LOGS" */
-	longKeyword                                57552 /* "LONG" */
-	longblobKeyword                            57465 /* "LONGBLOB" */
-	longtextKeyword                            57466 /* "LONGTEXT" */
-	loopKeyword                                57826 /* "LOOP" */
-	lowPriorityKeyword                         57467 /* "LOW_PRIORITY" */
-	masterAutoPositionKeyword                  57966 /* "MASTER_AUTO_POSITION" */
-	masterBindKeyword                          57920 /* "MASTER_BIND" */
-	masterCompressionAlgorithmsKeyword         57962 /* "MASTER_COMPRESSION_ALGORITHMS" */
-	masterConnectRetryKeyword                  57928 /* "MASTER_CONNECT_RETRY" */
-	masterDelayKeyword                         57932 /* "MASTER_DELAY" */
-	masterDemoteToReplicaKeyword               57980 /* "MASTER_DEMOTE_TO_REPLICA" */
-	masterDemoteToSlaveKeyword                 57979 /* "MASTER_DEMOTE_TO_SLAVE" */
-	masterGTIDPosKeyword                       57987 /* "MASTER_GTID_POS" */
-	masterHeartbeatPeriodKeyword               57960 /* "MASTER_HEARTBEAT_PERIOD" */
-	masterHostKeyword                          57918 /* "MASTER_HOST" */
-	masterKeyword                              57682 /* "MASTER" */
-	masterLogFileKeyword                       57981 /* "MASTER_LOG_FILE" */
-	masterLogPosKeyword                        57983 /* "MASTER_LOG_POS" */
-	masterPasswordKeyword                      57924 /* "MASTER_PASSWORD" */
-	masterPortKeyword                          57926 /* "MASTER_PORT" */
-	masterPublicKeyPathKeyword                 57956 /* "MASTER_PUBLIC_KEY_PATH" */
-	masterRetryCountKeyword                    57930 /* "MASTER_RETRY_COUNT" */
-	masterSSLCaKeyword                         57936 /* "MASTER_SSL_CA" */
-	masterSSLCapathKeyword                     57938 /* "MASTER_SSL_CAPATH" */
-	masterSSLCertKeyword                       57940 /* "MASTER_SSL_CERT" */
-	masterSSLCipherKeyword                     57942 /* "MASTER_SSL_CIPHER" */
-	masterSSLCrlKeyword                        57948 /* "MASTER_SSL_CRL" */
-	masterSSLCrlpathKeyword                    57950 /* "MASTER_SSL_CRLPATH" */
-	masterSSLKeyKeyword                        57944 /* "MASTER_SSL_KEY" */
-	masterSSLKeyword                           57934 /* "MASTER_SSL" */
-	masterSSLVerifyServerCertKeyword           57946 /* "MASTER_SSL_VERIFY_SERVER_CERT" */
-	masterTLSCiphersuitesKeyword               57954 /* "MASTER_TLS_CIPHERSUITES" */
-	masterTLSVersionKeyword                    57952 /* "MASTER_TLS_VERSION" */
-	masterUseGTIDKeyword                       57978 /* "MASTER_USE_GTID" */
-	masterUserKeyword                          57922 /* "MASTER_USER" */
-	masterZstdCompressionLevelKeyword          57964 /* "MASTER_ZSTD_COMPRESSION_LEVEL" */
-	matchKeyword                               57577 /* "MATCH" */
-	maxConnectionsPerHourKeyword               57689 /* "MAX_CONNECTIONS_PER_HOUR" */
-	maxExecutionTimeKeyword                    58029 /* "MAX_EXECUTION_TIME" */
-	maxKeyword                                 58028 /* "MAX" */
-	maxQueriesPerHourKeyword                   57690 /* "MAX_QUERIES_PER_HOUR" */
-	maxRowsKeyword                             57688 /* "MAX_ROWS" */
-	maxSizeKeyword                             57869 /* "MAX_SIZE" */
-	maxUpdatesPerHourKeyword                   57691 /* "MAX_UPDATES_PER_HOUR" */
-	maxUserConnectionsKeyword                  57692 /* "MAX_USER_CONNECTIONS" */
-	maxvalueKeyword                            57468 /* "MAXVALUE" */
-	mediumblobKeyword                          57469 /* "MEDIUMBLOB" */
-	mediumintKeyword                           57470 /* "MEDIUMINT" */
-	mediumtextKeyword                          57471 /* "MEDIUMTEXT" */
-	memberKeyword                              57906 /* "MEMBER" */
-	memoryKeyword                              57693 /* "MEMORY" */
-	mergeKeyword                               57694 /* "MERGE" */
-	microsecondKeyword                         57683 /* "MICROSECOND" */
-	migrateKeyword                             57856 /* "MIGRATE" */
-	minKeyword                                 58027 /* "MIN" */
-	minRowsKeyword                             57695 /* "MIN_ROWS" */
-	minuteKeyword                              57684 /* "MINUTE" */
-	minuteMicrosecondKeyword                   57472 /* "MINUTE_MICROSECOND" */
-	minuteSecondKeyword                        57473 /* "MINUTE_SECOND" */
-	minvalueKeyword                            57844 /* "MINVALUE" */
-	modKeyword                                 57474 /* "MOD" */
-	modeKeyword                                57685 /* "MODE" */
-	modifiesKeyword                            57804 /* "MODIFIES" */
-	modifyKeyword                              57686 /* "MODIFY" */
-	monthKeyword                               57687 /* "MONTH" */
-	multilinestringKeyword                     58005 /* "MULTILINESTRING" */
-	multipointKeyword                          58004 /* "MULTIPOINT" */
-	multipolygonKeyword                        58006 /* "MULTIPOLYGON" */
-	namesKeyword                               57696 /* "NAMES" */
-	nationalKeyword                            57697 /* "NATIONAL" */
-	naturalKeyword                             57567 /* "NATURAL" */
-	nestedKeyword                              57899 /* "NESTED" */
-	networkNamespaceKeyword                    57974 /* "NETWORK_NAMESPACE" */
-	neverKeyword                               57698 /* "NEVER" */
-	nextKeyword                                57907 /* "NEXT" */
-	nextRowIdKeyword                           58023 /* "NEXT_ROW_ID" */
-	noKeyword                                  57699 /* "NO" */
-	noWriteToBinlogKeyword                     57476 /* "NO_WRITE_TO_BINLOG" */
-	nocacheKeyword                             57850 /* "NOCACHE" */
-	nocycleKeyword                             57849 /* "NOCYCLE" */
-	nodegroupKeyword                           57870 /* "NODEGROUP" */
-	nomaxvalueKeyword                          57847 /* "NOMAXVALUE" */
-	nominvalueKeyword                          57848 /* "NOMINVALUE" */
-	noneKeyword                                57700 /* "NONE" */
-	notKeyword                                 57475 /* "NOT" */
-	nowKeyword                                 58030 /* "NOW" */
-	nowaitKeyword                              57835 /* "NOWAIT" */
-	nthValueKeyword                            57477 /* "NTH_VALUE" */
-	ntileKeyword                               57478 /* "NTILE" */
-	nullKeyword                                57479 /* "NULL" */
-	nullsKeyword                               57701 /* "NULLS" */
-	numericKeyword                             57480 /* "NUMERIC" */
-	nvarcharKeyword                            57481 /* "NVARCHAR" */
-	objectKeyword                              57915 /* "OBJECT" */
-	ofKeyword                                  57805 /* "OF" */
-	offKeyword                                 57998 /* "OFF" */
-	offsetKeyword                              57702 /* "OFFSET" */
-	onKeyword                                  57482 /* "ON" */
-	oneKeyword                                 57858 /* "ONE" */
-	onlyKeyword                                57703 /* "ONLY" */
-	openKeyword                                57753 /* "OPEN" */
-	optimizeKeyword                            57892 /* "OPTIMIZE" */
-	optionKeyword                              57483 /* "OPTION" */
-	optionallyKeyword                          57484 /* "OPTIONALLY" */
-	optionsKeyword                             57864 /* "OPTIONS" */
-	orKeyword                                  57485 /* "OR" */
-	orderKeyword                               57486 /* "ORDER" */
-	ordinalityKeyword                          57900 /* "ORDINALITY" */
-	othersKeyword                              57704 /* "OTHERS" */
-	outKeyword                                 57489 /* "OUT" */
-	outerKeyword                               57487 /* "OUTER" */
-	outfileKeyword                             57889 /* "OUTFILE" */
-	overKeyword                                57490 /* "OVER" */
-	packKeysKeyword                            57491 /* "PACK_KEYS" */
-	pageKeyword                                57705 /* "PAGE" */
-	partitionKeyword                           57492 /* "PARTITION" */
-	partitioningKeyword                        57888 /* "PARTITIONING" */
-	partitionsKeyword                          57707 /* "PARTITIONS" */
-	passwordKeyword                            57706 /* "PASSWORD" */
-	pathKeyword                                57898 /* "PATH" */
-	percentRankKeyword                         57493 /* "PERCENT_RANK" */
-	periodKeyword                              57708 /* "PERIOD" */
-	persistKeyword                             57652 /* "PERSIST" */
-	persistOnlyKeyword                         57653 /* "PERSIST_ONLY" */
-	persistentKeyword                          57654 /* "PERSISTENT" */
-	phaseKeyword                               57859 /* "PHASE" */
-	pluginDirKeyword                           57992 /* "PLUGIN_DIR" */
-	pluginKeyword                              57908 /* "PLUGIN" */
-	pluginsKeyword                             57710 /* "PLUGINS" */
-	pointKeyword                               58001 /* "POINT" */
-	polygonKeyword                             58003 /* "POLYGON" */
-	positionKeyword                            58031 /* "POSITION" */
-	precedesKeyword                            57806 /* "PRECEDES" */
-	precedingKeyword                           57711 /* "PRECEDING" */
-	precisionKeyword                           57494 /* "PRECISION" */
-	prepareKeyword                             57712 /* "PREPARE" */
-	preserveKeyword                            57807 /* "PRESERVE" */
-	prevKeyword                                57909 /* "PREV" */
-	primaryKeyword                             57495 /* "PRIMARY" */
-	privilegeChecksUserKeyword                 57972 /* "PRIVILEGE_CHECKS_USER" */
-	privilegesKeyword                          57713 /* "PRIVILEGES" */
-	procedureKeyword                           57496 /* "PROCEDURE" */
-	processKeyword                             57714 /* "PROCESS" */
-	processlistKeyword                         57715 /* "PROCESSLIST" */
-	profileKeyword                             57716 /* "PROFILE" */
-	profilesKeyword                            57717 /* "PROFILES" */
-	purgeKeyword                               57790 /* "PURGE" */
-	quarterKeyword                             57718 /* "QUARTER" */
-	queriesKeyword                             57720 /* "QUERIES" */
-	queryKeyword                               57719 /* "QUERY" */
-	quickKeyword                               57721 /* "QUICK" */
-	rangeKeyword                               57498 /* "RANGE" */
-	rankKeyword                                57499 /* "RANK" */
-	readKeyword                                57500 /* "READ" */
-	readsKeyword                               57808 /* "READS" */
-	realKeyword                                57501 /* "REAL" */
-	recentKeyword                              58032 /* "RECENT" */
-	recoverKeyword                             57722 /* "RECOVER" */
-	recursiveKeyword                           57509 /* "RECURSIVE" */
-	redoBufferSizeKeyword                      57876 /* "REDO_BUFFER_SIZE" */
-	redundantKeyword                           57723 /* "REDUNDANT" */
-	referencesKeyword                          57502 /* "REFERENCES" */
-	regexpKeyword                              57503 /* "REGEXP" */
-	relayLogFileKeyword                        57985 /* "RELAY_LOG_FILE" */
-	relayLogPosKeyword                         57986 /* "RELAY_LOG_POS" */
-	releaseKeyword                             57840 /* "RELEASE" */
-	reloadKeyword                              57724 /* "RELOAD" */
-	removeKeyword                              57887 /* "REMOVE" */
-	renameKeyword                              57504 /* "RENAME" */
-	reorganizeKeyword                          57881 /* "REORGANIZE" */
-	repairKeyword                              57891 /* "REPAIR" */
-	repeatKeyword                              57505 /* "REPEAT" */
-	repeatableKeyword                          57725 /* "REPEATABLE" */
-	replaceKeyword                             57506 /* "REPLACE" */
-	replicaKeyword                             57578 /* "REPLICA" */
-	replicaPosKeyword                          57995 /* "REPLICA_POS" */
-	replicasKeyword                            57910 /* "REPLICAS" */
-	replicationKeyword                         57727 /* "REPLICATION" */
-	requireKeyword                             57507 /* "REQUIRE" */
-	requireRowFormatKeyword                    57969 /* "REQUIRE_ROW_FORMAT" */
-	requireTablePrimaryKeyCheckKeyword         57970 /* "REQUIRE_TABLE_PRIMARY_KEY_CHECK" */
-	resetKeyword                               57579 /* "RESET" */
-	resignalKeyword                            57827 /* "RESIGNAL" */
-	resourceKeyword                            57872 /* "RESOURCE" */
-	respectKeyword                             57726 /* "RESPECT" */
-	restrictKeyword                            57508 /* "RESTRICT" */
-	resumeKeyword                              57855 /* "RESUME" */
-	returnKeyword                              57810 /* "RETURN" */
-	returningKeyword                           57511 /* "RETURNING" */
-	returnsKeyword                             57809 /* "RETURNS" */
-	reverseKeyword                             57728 /* "REVERSE" */
-	revokeKeyword                              57510 /* "REVOKE" */
-	rightKeyword                               57512 /* "RIGHT" */
-	rlikeKeyword                               57513 /* "RLIKE" */
-	roleKeyword                                57729 /* "ROLE" */
-	rollbackKeyword                            57730 /* "ROLLBACK" */
-	rollupKeyword                              57838 /* "ROLLUP" */
-	routineKeyword                             57731 /* "ROUTINE" */
-	rowCountKeyword                            57732 /* "ROW_COUNT" */
-	rowFormatKeyword                           57733 /* "ROW_FORMAT" */
-	rowKeyword                                 57514 /* "ROW" */
-	rowNumberKeyword                           57516 /* "ROW_NUMBER" */
-	rowsKeyword                                57515 /* "ROWS" */
-	rtreeKeyword                               57604 /* "RTREE" */
-	savepointKeyword                           57841 /* "SAVEPOINT" */
-	scalarKeyword                              57916 /* "SCALAR" */
-	scheduleKeyword                            57811 /* "SCHEDULE" */
-	secondKeyword                              57734 /* "SECOND" */
-	secondMicrosecondKeyword                   57517 /* "SECOND_MICROSECOND" */
-	securityKeyword                            57735 /* "SECURITY" */
-	selectKeyword                              57518 /* "SELECT" */
-	separatorKeyword                           57736 /* "SEPARATOR" */
-	sequenceKeyword                            57842 /* "SEQUENCE" */
-	serialKeyword                              57676 /* "SERIAL" */
-	serializableKeyword                        57737 /* "SERIALIZABLE" */
-	serverKeyword                              57861 /* "SERVER" */
-	sessionKeyword                             57738 /* "SESSION" */
-	setKeyword                                 57519 /* "SET" */
-	shardRowIdBitsKeyword                      57497 /* "SHARD_ROW_ID_BITS" */
-	shareKeyword                               57739 /* "SHARE" */
-	sharedKeyword                              57740 /* "SHARED" */
-	showKeyword                                57520 /* "SHOW" */
-	shutdownKeyword                            57580 /* "SHUTDOWN" */
-	signalKeyword                              57828 /* "SIGNAL" */
-	signedKeyword                              57741 /* "SIGNED" */
-	skipKeyword                                57836 /* "SKIP" */
-	slaveKeyword                               57742 /* "SLAVE" */
-	slavePosKeyword                            57994 /* "SLAVE_POS" */
-	slavesKeyword                              57911 /* "SLAVES" */
-	slowKeyword                                57743 /* "SLOW" */
-	smallintKeyword                            57521 /* "SMALLINT" */
-	snapshotKeyword                            57744 /* "SNAPSHOT" */
-	someKeyword                                57759 /* "SOME" */
-	sonameKeyword                              57852 /* "SONAME" */
-	soundsKeyword                              57581 /* "SOUNDS" */
-	sourceAutoPositionKeyword                  57967 /* "SOURCE_AUTO_POSITION" */
-	sourceBindKeyword                          57921 /* "SOURCE_BIND" */
-	sourceCompressionAlgorithmsKeyword         57963 /* "SOURCE_COMPRESSION_ALGORITHMS" */
-	sourceConnectRetryKeyword                  57929 /* "SOURCE_CONNECT_RETRY" */
-	sourceConnectionAutoFailoverKeyword        57968 /* "SOURCE_CONNECTION_AUTO_FAILOVER" */
-	sourceDelayKeyword                         57933 /* "SOURCE_DELAY" */
-	sourceHeartbeatPeriodKeyword               57961 /* "SOURCE_HEARTBEAT_PERIOD" */
-	sourceHostKeyword                          57919 /* "SOURCE_HOST" */
-	sourceKeyword                              57754 /* "SOURCE" */
-	sourceLogFileKeyword                       57982 /* "SOURCE_LOG_FILE" */
-	sourceLogPosKeyword                        57984 /* "SOURCE_LOG_POS" */
-	sourcePasswordKeyword                      57925 /* "SOURCE_PASSWORD" */
-	sourcePortKeyword                          57927 /* "SOURCE_PORT" */
-	sourcePublicKeyPathKeyword                 57957 /* "SOURCE_PUBLIC_KEY_PATH" */
-	sourceRetryCountKeyword                    57931 /* "SOURCE_RETRY_COUNT" */
-	sourceSSLCaKeyword                         57937 /* "SOURCE_SSL_CA" */
-	sourceSSLCapathKeyword                     57939 /* "SOURCE_SSL_CAPATH" */
-	sourceSSLCertKeyword                       57941 /* "SOURCE_SSL_CERT" */
-	sourceSSLCipherKeyword                     57943 /* "SOURCE_SSL_CIPHER" */
-	sourceSSLCrlKeyword                        57949 /* "SOURCE_SSL_CRL" */
-	sourceSSLCrlpathKeyword                    57951 /* "SOURCE_SSL_CRLPATH" */
-	sourceSSLKeyKeyword                        57945 /* "SOURCE_SSL_KEY" */
-	sourceSSLKeyword                           57935 /* "SOURCE_SSL" */
-	sourceSSLVerifyServerCertKeyword           57947 /* "SOURCE_SSL_VERIFY_SERVER_CERT" */
-	sourceTLSCiphersuitesKeyword               57955 /* "SOURCE_TLS_CIPHERSUITES" */
-	sourceTLSVersionKeyword                    57953 /* "SOURCE_TLS_VERSION" */
-	sourceUserKeyword                          57923 /* "SOURCE_USER" */
-	sourceZstdCompressionLevelKeyword          57965 /* "SOURCE_ZSTD_COMPRESSION_LEVEL" */
-	spatialKeyword                             57585 /* "SPATIAL" */
-	sqlAfterGtidsKeyword                       57989 /* "SQL_AFTER_GTIDS" */
-	sqlAfterMtsGapsKeyword                     57990 /* "SQL_AFTER_MTS_GAPS" */
-	sqlBeforeGtidsKeyword                      57988 /* "SQL_BEFORE_GTIDS" */
-	sqlBigResultKeyword                        57523 /* "SQL_BIG_RESULT" */
-	sqlBufferResultKeyword                     57745 /* "SQL_BUFFER_RESULT" */
-	sqlCacheKeyword                            57746 /* "SQL_CACHE" */
-	sqlCalcFoundRowsKeyword                    57524 /* "SQL_CALC_FOUND_ROWS" */
-	sqlKeyword                                 57522 /* "SQL" */
-	sqlNoCacheKeyword                          57747 /* "SQL_NO_CACHE" */
-	sqlSmallResultKeyword                      57525 /* "SQL_SMALL_RESULT" */
-	sqlStateKeyword                            57830 /* "SQLSTATE" */
-	sqlThreadKeyword                           57912 /* "SQL_THREAD" */
-	sqlexceptionKeyword                        57829 /* "SQLEXCEPTION" */
-	sqlwarningKeyword                          57831 /* "SQLWARNING" */
-	sridKeyword                                58008 /* "SRID" */
-	sslKeyword                                 57526 /* "SSL" */
-	stackedKeyword                             57582 /* "STACKED" */
-	startKeyword                               57748 /* "START" */
-	startingKeyword                            57527 /* "STARTING" */
-	startsKeyword                              57812 /* "STARTS" */
-	statementKeyword                           57655 /* "STATEMENT" */
-	statsPersistentKeyword                     57749 /* "STATS_PERSISTENT" */
-	statusKeyword                              57750 /* "STATUS" */
-	stdKeyword                                 58033 /* "STD" */
-	stddevKeyword                              58034 /* "STDDEV" */
-	stddevPopKeyword                           58035 /* "STDDEV_POP" */
-	stddevSampKeyword                          58036 /* "STDDEV_SAMP" */
-	stopKeyword                                57583 /* "STOP" */
-	storedKeyword                              57530 /* "STORED" */
-	straightJoinKeyword                        57528 /* "STRAIGHT_JOIN" */
-	streamKeyword                              57996 /* "STREAM" */
-	stringKeyword                              57853 /* "STRING" */
-	subdateKeyword                             58037 /* "SUBDATE" */
-	subjectKeyword                             57755 /* "SUBJECT" */
-	subpartitionKeyword                        57756 /* "SUBPARTITION" */
-	subpartitionsKeyword                       57757 /* "SUBPARTITIONS" */
-	substringKeyword                           58039 /* "SUBSTRING" */
-	sumKeyword                                 58038 /* "SUM" */
-	superKeyword                               57758 /* "SUPER" */
-	suspendKeyword                             57857 /* "SUSPEND" */
-	swapsKeyword                               57751 /* "SWAPS" */
-	switchesKeyword                            57752 /* "SWITCHES" */
-	systemKeyword                              57880 /* "SYSTEM" */
-	tableKeyword                               57529 /* "TABLE" */
-	tablesKeyword                              57761 /* "TABLES" */
-	tablespaceKeyword                          57762 /* "TABLESPACE" */
-	temporaryKeyword                           57763 /* "TEMPORARY" */
-	temptableKeyword                           57764 /* "TEMPTABLE" */
-	terminatedKeyword                          57531 /* "TERMINATED" */
-	textKeyword                                57765 /* "TEXT" */
-	thanKeyword                                57766 /* "THAN" */
-	thenKeyword                                57532 /* "THEN" */
-	threadPriorityKeyword                      57877 /* "THREAD_PRIORITY" */
-	tiesKeyword                                57768 /* "TIES" */
-	timeKeyword                                57767 /* "TIME" */
-	timestampKeyword                           57769 /* "TIMESTAMP" */
-	timestampaddKeyword                        58040 /* "TIMESTAMPADD" */
-	timestampdiffKeyword                       58041 /* "TIMESTAMPDIFF" */
-	tinyblobKeyword                            57533 /* "TINYBLOB" */
-	tinyintKeyword                             57534 /* "TINYINT" */
-	tinytextKeyword                            57535 /* "TINYTEXT" */
-	toKeyword                                  57536 /* "TO" */
-	tokudbDefaultKeyword                       58042 /* "TOKUDB_DEFAULT" */
-	tokudbFastKeyword                          58043 /* "TOKUDB_FAST" */
-	tokudbLzmaKeyword                          58044 /* "TOKUDB_LZMA" */
-	tokudbQuicklzKeyword                       58045 /* "TOKUDB_QUICKLZ" */
-	tokudbSmallKeyword                         58047 /* "TOKUDB_SMALL" */
-	tokudbSnappyKeyword                        58046 /* "TOKUDB_SNAPPY" */
-	tokudbUncompressedKeyword                  58048 /* "TOKUDB_UNCOMPRESSED" */
-	tokudbZlibKeyword                          58049 /* "TOKUDB_ZLIB" */
-	topKeyword                                 58050 /* "TOP" */
-	traditionalKeyword                         57896 /* "TRADITIONAL" */
-	trailingKeyword                            57537 /* "TRAILING" */
-	transactionKeyword                         57770 /* "TRANSACTION" */
-	treeKeyword                                57897 /* "TREE" */
-	triggerKeyword                             57538 /* "TRIGGER" */
-	triggersKeyword                            57771 /* "TRIGGERS" */
-	trimKeyword                                58051 /* "TRIM" */
-	trueKeyword                                57539 /* "TRUE" */
-	truncateKeyword                            57772 /* "TRUNCATE" */
-	typeKeyword                                57879 /* "TYPE" */
-	unboundedKeyword                           57773 /* "UNBOUNDED" */
-	uncommittedKeyword                         57774 /* "UNCOMMITTED" */
-	undefinedKeyword                           57777 /* "UNDEFINED" */
-	undoBufferSizeKeyword                      57875 /* "UNDO_BUFFER_SIZE" */
-	undoKeyword                                57832 /* "UNDO" */
-	undofileKeyword                            57878 /* "UNDOFILE" */
-	uninstallKeyword                           57584 /* "UNINSTALL" */
-	unionKeyword                               57541 /* "UNION" */
-	uniqueKeyword                              57540 /* "UNIQUE" */
-	unknownKeyword                             57775 /* "UNKNOWN" */
-	unlockKeyword                              57542 /* "UNLOCK" */
-	unsignedKeyword                            57543 /* "UNSIGNED" */
-	untilKeyword                               57833 /* "UNTIL" */
-	updateKeyword                              57544 /* "UPDATE" */
-	upgradeKeyword                             57893 /* "UPGRADE" */
-	usageKeyword                               57545 /* "USAGE" */
-	useKeyword                                 57546 /* "USE" */
-	userKeyword                                57776 /* "USER" */
-	usingKeyword                               57547 /* "USING" */
-	utcDateKeyword                             57548 /* "UTC_DATE" */
-	utcTimeKeyword                             57550 /* "UTC_TIME" */
-	utcTimestampKeyword                        57549 /* "UTC_TIMESTAMP" */
-	uuidKeyword                                57787 /* "UUID" */
-	validationKeyword                          57885 /* "VALIDATION" */
-	valueKeyword                               57778 /* "VALUE" */
-	valuesKeyword                              57551 /* "VALUES" */
-	varPopKeyword                              58053 /* "VAR_POP" */
-	varSampKeyword                             58054 /* "VAR_SAMP" */
-	varbinaryKeyword                           57554 /* "VARBINARY" */
-	varcharKeyword                             57553 /* "VARCHAR" */
-	variablesKeyword                           57779 /* "VARIABLES" */
-	varianceKeyword                            58052 /* "VARIANCE" */
-	vcpuKeyword                                57874 /* "VCPU" */
-	viewKeyword                                57780 /* "VIEW" */
-	virtualKeyword                             57555 /* "VIRTUAL" */
-	visibleKeyword                             57894 /* "VISIBLE" */
-	waitKeyword                                57871 /* "WAIT" */
-	warningsKeyword                            57781 /* "WARNINGS" */
-	weekKeyword                                57784 /* "WEEK" */
-	weightStringKeyword                        58055 /* "WEIGHT_STRING" */
-	whenKeyword                                57556 /* "WHEN" */
-	whereKeyword                               57557 /* "WHERE" */
-	whileKeyword                               57834 /* "WHILE" */
-	windowKeyword                              57559 /* "WINDOW" */
-	withKeyword                                57560 /* "WITH" */
-	withinKeyword                              57782 /* "WITHIN" */
-	withoutKeyword                             57886 /* "WITHOUT" */
-	workKeyword                                57839 /* "WORK" */
-	wrapperKeyword                             57863 /* "WRAPPER" */
-	writeKeyword                               57558 /* "WRITE" */
-	x509Keyword                                57785 /* "X509" */
-	xaKeyword                                  57854 /* "XA" */
-	xmlKeyword                                 57913 /* "XML" */
-	xorKeyword                                 57561 /* "XOR" */
-	yearKeyword                                57786 /* "YEAR" */
-	yearMonthKeyword                           57562 /* "YEAR_MONTH" */
-	zerofillKeyword                            57563 /* "ZEROFILL" */
-	zoneKeyword                                58009 /* "ZONE" */
-
-// Internal tokens
-%token
-	aboveCommaPrecedence                       58120
-	belowCharsetPrecedence                     58112
-	belowCommaPrecedence                       58119
-	belowCreateTableSelectPrecedence           58110
-	belowEqualPrecedence                       58117
-	belowInsertValuesPrecedence                58108
-	belowKeyPrecedence                         58113
-	belowOnPrecedence                          58116
-	belowSetPrecedence                         58107
-	belowStringLiteralPrecedence               58106
-	belowWithinPrecedence                      58121
-	conditionlessJoinPrecedence                58114
-	createTableSelectPrecedence                58111
-	emptyPrecedence                            58105
-	highPrecedenceNotToken                     58102
-	ignoreNullsToken                           58104
-	insertValuesPrecedence                     58109
-	respectNullsToken                          58103
-	tableReferencePrecedence                   58115
-	unaryMinusPrecedence                       58118
-%token <text>
-	addDateFunction                            58056
-	bitAndFunction                             58057
-	bitOrFunction                              58058
-	bitXorFunction                             58059
-	castFunction                               58060
-	countFunction                              58061
-	currentDateFunction                        58062
-	currentTimeFunction                        58063
-	dateAddFunction                            58064
-	dateSubFunction                            58065
-	extractFunction                            58066
-	groupConcatFunction                        58067
-	jsonArrayAggregateFunction                 58068
-	maxFunction                                58069
-	minFunction                                58070
-	nowFunction                                58071
-	populationStandardDeviationFunction        58077
-	populationVarianceFunction                 58081
-	positionFunction                           58072
-	sampleStandardDeviationFunction            58078
-	sampleVarianceFunction                     58082
-	substringFunction                          58074
-	subtractDateFunction                       58073
-	sumFunction                                58075
-	sysDateFunction                            58076
-	trimFunction                               58079
-	userFunction                               58080
 
 // Start symbol
 %start Start
 
-// Nonterminal types
-%type <value> AdminPartition
-%type <value> AggregateQuantifierOpt
-%type <value> AlterAlgorithm
-%type <statement> AlterDatabaseStmt
-%type <value> AlterEventClause
-%type <value> AlterEventClausesOpt
-%type <statement> AlterEventStmt
-%type <statement> AlterFunctionStmt
-%type <statement> AlterLogfileGroupStmt
-%type <statement> AlterProcedureStmt
-%type <statement> AlterResourceGroupStmt
-%type <statement> AlterServerStmt
-%type <value> AlterTableOptionListOpt
-%type <value> AlterTableSpec
-%type <value> AlterTableSpecList
-%type <statement> AlterTableStmt
-%type <statement> AlterTablespaceStmt
-%type <statement> AlterUserStmt
-%type <statement> AlterViewStmt
-%type <value> AnalyzeColumnList
-%type <value> AnalyzeIndexList
-%type <value> AnalyzePersistentOpt
-%type <statement> AnalyzeTableStmt
-%type <value> AnyOrAll
-%type <text> AsOpt
-%type <value> Assignment
-%type <value> AssignmentList
-%type <value> AuthOptionOpt
-%type <value> AuthString
-%type <statement> BackupStmt
-%type <statement> BeginTransactionStmt
-%type <value> BetweenOrNotOp
-%type <value> BinaryModifierOpt
-%type <value> BinaryOrMaster
-%type <statement> BinlogStmt
-%type <expression> BitExpr
-%type <value> BitValueType
-%type <value> BlobType
-%type <expression> BoolPri
-%type <value> BooleanType
-%type <value> BucketsOpt
-%type <value> ByItem
-%type <value> ByList
-%type <value> CTEBody
-%type <value> CacheIndexListOpt
-%type <value> CacheIndexName
-%type <statement> CacheIndexStmt
-%type <value> CacheIndexTable
-%type <value> CacheIndexTableList
-%type <statement> CallStmt
-%type <value> CastDatetimeType
-%type <value> CastPrecisionOpt
-%type <value> CastTimeZone
-%type <value> CastType
-%type <statement> ChangeMasterStmt
-%type <value> ChannelOpt
-%type <value> CharacterTypeModifiersOpt
-%type <value> CharsetName
-%type <text> CharsetOrCharacterSet
-%type <statement> CheckTableStmt
-%type <statement> ChecksumTableStmt
-%type <value> ClearPasswordExpireOptions
-%type <value> CloneSSLOpt
-%type <statement> CloneStmt
-%type <value> CollationClauseOpt
-%type <value> CollationName
-%type <value> ColumnDef
-%type <value> ColumnDefList
-%type <text> ColumnKeywordOpt
-%type <value> ColumnList
-%type <value> ColumnName
-%type <value> ColumnNameList
-%type <value> ColumnNameListOpt
-%type <value> ColumnNameOrUserVariable
-%type <value> ColumnNameOrUserVariableList
-%type <value> ColumnNameOrUserVariableListOpt
-%type <value> ColumnOption
-%type <value> ColumnOptionList
-%type <value> ColumnOptionListOpt
-%type <value> ColumnPositionOpt
-%type <expression> ColumnRef
-%type <value> ColumnSetValue
-%type <value> ColumnSetValueListOpt
-%type <statement> CommitStmt
-%type <value> CompareOp
-%type <value> ComponentSetValue
-%type <value> ComponentSetValueList
-%type <value> ConnectionOption
-%type <value> ConnectionOptionList
-%type <value> ConnectionOptionsOpt
-%type <value> Constraint
-%type <value> ConstraintElem
-%type <value> ConstraintKeywordOpt
-%type <statement> CreateDatabaseStmt
-%type <statement> CreateEventStmt
-%type <statement> CreateFunctionStmt
-%type <statement> CreateIndexStmt
-%type <value> CreateIndexTypeOpt
-%type <statement> CreateLogfileGroupStmt
-%type <statement> CreateProcedureStmt
-%type <statement> CreateResourceGroupStmt
-%type <statement> CreateRoleStmt
-%type <statement> CreateSequenceStmt
-%type <statement> CreateServerStmt
-%type <value> CreateTableBody
-%type <value> CreateTableDefinition
-%type <value> CreateTableOptionList
-%type <value> CreateTableSelectOpt
-%type <statement> CreateTableStmt
-%type <value> CreateTableTail
-%type <statement> CreateTablespaceStmt
-%type <statement> CreateTriggerStmt
-%type <statement> CreateUserStmt
-%type <statement> CreateViewStmt
-%type <expression> CurrentTimeFunction
-%type <text> CurrentTimeFunctionName
-%type <text> CurrentTimeKeyword
-%type <value> DBName
-%type <text> DatabaseKeyword
-%type <value> DatabaseOption
-%type <value> DatabaseOptionList
-%type <value> DatabaseOptionListOpt
-%type <value> DateAndTimeType
-%type <text> DeallocateKeyword
-%type <statement> DeallocateStmt
-%type <text> DefaultOpt
-%type <expression> DefaultValueExpr
-%type <value> DefinerClauseOpt
-%type <statement> DeleteStmt
-%type <value> DiagnosticsAreaOpt
-%type <value> DiagnosticsConditionItem
-%type <value> DiagnosticsConditionItemList
-%type <text> DiagnosticsConditionItemName
-%type <expression> DiagnosticsConditionNumber
-%type <value> DiagnosticsInfo
-%type <value> DiagnosticsStatementItem
-%type <value> DiagnosticsStatementItemList
-%type <value> DiagnosticsTarget
-%type <text> DistinctKeyword
-%type <statement> DoStmt
-%type <statement> DropDatabaseStmt
-%type <statement> DropEventStmt
-%type <statement> DropFunctionStmt
-%type <statement> DropIndexStmt
-%type <statement> DropLogfileGroupStmt
-%type <statement> DropProcedureStmt
-%type <statement> DropResourceGroupStmt
-%type <statement> DropRoleStmt
-%type <statement> DropSequenceStmt
-%type <statement> DropServerStmt
-%type <statement> DropTableStmt
-%type <statement> DropTablespaceStmt
-%type <statement> DropTriggerStmt
-%type <statement> DropUserStmt
-%type <statement> DropViewStmt
-%type <value> DuplicateOpt
-%type <value> ElseOpt
-%type <value> EmptyParensOpt
-%type <statement> EmptyStmt
-%type <value> EqOpt
-%type <value> EscapedTableRef
-%type <value> EventCommentOpt
-%type <value> EventDoOpt
-%type <value> EventEndsOpt
-%type <value> EventOnCompletionOpt
-%type <value> EventSchedule
-%type <value> EventStartsOpt
-%type <value> EventStatusOpt
-%type <value> ExchangePartitionValidationOpt
-%type <statement> ExecuteStmt
-%type <value> ExecuteUsingList
-%type <value> ExecuteUsingOpt
-%type <text> ExistingWindowNameOpt
-%type <text> ExplainFormat
-%type <text> ExplainKeyword
-%type <statement> ExplainStmt
-%type <statement> ExplainTarget
-%type <statement> ExplainTargetNoInto
-%type <statement> ExplainableStmt
-%type <expression> ExprOrDefault
-%type <expression> Expression
-%type <expressions> ExpressionList
-%type <expressions> ExpressionListOpt
-%type <expression> ExpressionOpt
-%type <value> Field
-%type <text> FieldAsName
-%type <text> FieldAsNameOpt
-%type <value> FieldItem
-%type <value> FieldItemList
-%type <value> FieldLen
-%type <value> FieldLenOpt
-%type <selectItems> FieldList
-%type <value> FieldsOpt
-%type <text> FieldsOrColumns
-%type <value> FileCharsetClauseOpt
-%type <value> FixedPointType
-%type <value> FloatingPointType
-%type <value> FlushOption
-%type <statement> FlushStmt
-%type <value> ForceOpt
-%type <value> FromFirstLastOpt
-%type <text> FromOrIn
-%type <value> FullOpt
-%type <value> FuncDatetimePrecList
-%type <value> FuncDatetimePrecListOpt
-%type <value> FuncDatetimePrecOpt
-%type <value> FuncParam
-%type <value> FuncParamList
-%type <value> FuncParams
-%type <expression> FunctionCallGeneric
-%type <expression> FunctionCallKeyword
-%type <expression> FunctionCallNonKeyword
-%type <text> FunctionNameConflict
-%type <text> FunctionNameDateArith
-%type <text> FunctionNameDateArithMultiForms
-%type <text> FunctionNameDatetimePrecision
-%type <text> FunctionNameIdentifier
-%type <text> FunctionNameWithOptionalParens
-%type <value> GeneratedColumnStorageOpt
-%type <statement> GetDiagnosticsStmt
-%type <text> GetFormatSelector
-%type <statement> GrantRoleStmt
-%type <statement> GrantStmt
-%type <value> GroupByClause
-%type <value> GroupByClauseOpt
-%type <value> GroupByWithOpt
-%type <value> GroupConcatSeparatorOpt
-%type <value> HandlerAliasOpt
-%type <value> HandlerDirection
-%type <value> HandlerLimitOpt
-%type <value> HandlerRKeyFunction
-%type <value> HandlerRKeyMode
-%type <statement> HandlerStmt
-%type <value> HandlerWhereOpt
-%type <value> HashString
-%type <value> HavingClauseOpt
-%type <value> HexInteger
-%type <text> Identifier
-%type <value> IfExistsOpt
-%type <value> IfNotExistsOpt
-%type <value> IgnoreLinesOpt
-%type <value> IgnoreOpt
-%type <statement> ImportTableStmt
-%type <value> InOrNotOp
-%type <value> IndexColName
-%type <value> IndexColNameList
-%type <value> IndexHint
-%type <value> IndexHintList
-%type <value> IndexHintListOpt
-%type <value> IndexHintScopeOpt
-%type <value> IndexHintType
-%type <value> IndexKeyPart
-%type <value> IndexKeyPartList
-%type <value> IndexNameListOpt
-%type <value> IndexNameOpt
-%type <value> IndexOption
-%type <value> IndexOptionListOpt
-%type <value> IndexType
-%type <value> IndexTypeOpt
-%type <text> InnerJoinOperator
-%type <value> InsertRowAliasColumnsOpt
-%type <value> InsertRowAliasOpt
-%type <statement> InsertStmt
-%type <value> InsertValues
-%type <statement> InstallComponentStmt
-%type <statement> InstallPluginStmt
-%type <text> IntegerKeywordOpt
-%type <value> IntegerType
-%type <text> IntoOpt
-%type <text> IsJSONTypeOpt
-%type <text> IsJSONUniqueKeysOpt
-%type <value> IsOrNotOp
-%type <text> IsolationLevel
-%type <value> JSONTableBehavior
-%type <value> JSONTableBehaviorsOpt
-%type <value> JSONTableColumn
-%type <value> JSONTableColumnList
-%type <value> JSONTableExpr
-%type <value> JSONTableNestedPath
-%type <value> JSONTableOnEmpty
-%type <value> JSONTableOnError
-%type <value> JSONTablePath
-%type <value> JoinTable
-%type <value> JoinType
-%type <text> KeyOrIndex
-%type <statement> KillStmt
-%type <value> KillTargetOpt
-%type <value> LastValueSuffixOpt
-%type <value> LeadLagDefaultOpt
-%type <value> LeadLagOffsetAndDefaultOpt
-%type <value> LengthNum
-%type <value> LikeEscapeOpt
-%type <value> LikeOrNotOp
-%type <value> LikeTableWithOrWithoutParen
-%type <value> LimitClauseOpt
-%type <value> LimitOption
-%type <text> LinearOpt
-%type <value> LinesOpt
-%type <value> LinesTerminatedOpt
-%type <expression> Literal
-%type <value> LoadDataSetItem
-%type <value> LoadDataSetList
-%type <value> LoadDataSetSpecOpt
-%type <statement> LoadDataStmt
-%type <value> LoadIndexIgnoreLeavesOpt
-%type <text> LoadIndexName
-%type <value> LoadIndexNameList
-%type <statement> LoadIndexStmt
-%type <value> LoadIndexTable
-%type <value> LoadIndexTableList
-%type <value> LoadXMLIgnoreLinesOpt
-%type <text> LoadXMLPriorityOpt
-%type <value> LoadXMLRowTagOpt
-%type <statement> LoadXMLStmt
-%type <value> LocalOpt
-%type <value> LockClause
-%type <statement> LockTablesStmt
-%type <text> LockType
-%type <value> LockedTableListOpt
-%type <text> LogAnd
-%type <text> LogOr
-%type <value> LogfileGroupOption
-%type <value> LogfileGroupOptionListOpt
-%type <value> MatchAgainstOpt
-%type <expression> MaxValueOrExpression
-%type <expressions> MaxValueOrExpressionList
-%type <value> NUM
-%type <value> NoWriteToBinLogAliasOpt
-%type <text> NotKeywordToken
-%type <value> NullTreatmentOpt
-%type <value> NumLiteral
-%type <value> NumericPrecisionOpt
-%type <value> NumericType
-%type <value> NumericTypeOption
-%type <value> NumericTypeOptionListOpt
-%type <value> ObjectTypeOpt
-%type <value> OnDeleteOpt
-%type <value> OnDuplicateKeyUpdateClauseOpt
-%type <value> OnUpdateOpt
-%type <statement> OptimizeTableStmt
-%type <value> OrReplaceOpt
-%type <value> OrderByClause
-%type <value> OrderByClauseOpt
-%type <text> OuterOpt
-%type <value> OverClause
-%type <value> OverClauseOpt
-%type <value> ParenQueryTail
-%type <value> ParenthesizedColumnListOpt
-%type <value> ParenthesizedColumnNameOrUserVariableListOpt
-%type <statement> ParenthesizedQueryStmt
-%type <value> PartDefOption
-%type <value> PartDefOptionList
-%type <value> PartDefOptionsOpt
-%type <value> PartDefValuesOpt
-%type <value> PartitionByClause
-%type <value> PartitionDefinition
-%type <value> PartitionDefinitionList
-%type <value> PartitionDefinitionListOpt
-%type <value> PartitionKeywordOpt
-%type <value> PartitionNameList
-%type <value> PartitionNameListOpt
-%type <value> PartitionNumOpt
-%type <value> PartitionOpt
-%type <value> PasswordExpire
-%type <value> PasswordOrLockOption
-%type <value> PasswordOrLockOptionList
-%type <value> PasswordOrLockOptionListOpt
-%type <value> PasswordValue
-%type <value> Precision
-%type <expression> PredicateExpr
-%type <value> PrepareSQL
-%type <statement> PrepareStmt
-%type <text> PrimaryOpt
-%type <value> PriorityOpt
-%type <value> PrivElem
-%type <value> PrivElemList
-%type <value> PrivLevel
-%type <value> PrivType
-%type <value> ProcedureAnalyseClause
-%type <statement> ProcedureAnalyseStmt
-%type <statement> PurgeStmt
-%type <value> QuickOpt
-%type <value> ReferDef
-%type <value> ReferentialAction
-%type <value> ReferentialActionsOpt
-%type <text> RegexpKeyword
-%type <value> RegexpOrNotOp
-%type <statement> ReleaseSavepointStmt
-%type <statement> RenameTableStmt
-%type <value> RenameUserPair
-%type <value> RenameUserPairList
-%type <statement> RenameUserStmt
-%type <statement> RepairTableStmt
-%type <statement> ReplaceStmt
-%type <value> ReplicaChannel
-%type <value> ReplicaChannelOpt
-%type <value> ReplicaConnectionNameOpt
-%type <value> ReplicaConnectionOptions
-%type <value> ReplicaConnectionOptionsOpt
-%type <statement> ReplicaControlStmt
-%type <value> ReplicaDefaultAuthOpt
-%type <value> ReplicaPasswordOpt
-%type <value> ReplicaPluginDirOpt
-%type <value> ReplicaStartSuffix
-%type <value> ReplicaStartTailOpt
-%type <value> ReplicaStopSuffix
-%type <text> ReplicaThread
-%type <value> ReplicaThreadList
-%type <value> ReplicaThreadOpt
-%type <value> ReplicaUntil
-%type <value> ReplicaUntilFileOptions
-%type <value> ReplicaUntilOpt
-%type <expression> ReplicationAssignGTIDValue
-%type <expression> ReplicationBinaryValue
-%type <expression> ReplicationBoolOrDefaultValue
-%type <expression> ReplicationBoolValue
-%type <text> ReplicationBooleanOptionName
-%type <value> ReplicationFileOption
-%type <expression> ReplicationHexNumber
-%type <value> ReplicationIDList
-%type <value> ReplicationIDListOpt
-%type <text> ReplicationIDListOptionName
-%type <value> ReplicationLiteralMode
-%type <text> ReplicationLogFileOptionName
-%type <text> ReplicationMariaBooleanDefaultOptionName
-%type <text> ReplicationMariaBooleanOptionName
-%type <expression> ReplicationNumber
-%type <expression> ReplicationNumberOrDefaultValue
-%type <text> ReplicationNumericDefaultOptionName
-%type <text> ReplicationNumericOptionName
-%type <value> ReplicationOption
-%type <value> ReplicationOptionList
-%type <expression> ReplicationPrimaryKeyCheckValue
-%type <expression> ReplicationPrivilegeValue
-%type <text> ReplicationStrictBinaryOptionName
-%type <expression> ReplicationStrictBinaryValue
-%type <text> ReplicationStringDefaultOptionName
-%type <text> ReplicationStringOptionName
-%type <expression> ReplicationStringOrDefaultValue
-%type <expression> ReplicationStringOrNullValue
-%type <text> ReplicationTLSCipherSuitesOptionName
-%type <expression> ReplicationUnsignedNumber
-%type <expression> ReplicationUnsignedOrDefaultValue
-%type <expression> ReplicationUnsignedValue
-%type <expression> ReplicationUseGTIDValue
-%type <value> RequireClauseOpt
-%type <value> RequireList
-%type <value> RequireListElement
-%type <value> ResetAllOpt
-%type <value> ResetOption
-%type <value> ResetOptionList
-%type <value> ResetPersistName
-%type <statement> ResetStmt
-%type <value> ResourceGroupStateOpt
-%type <value> ResourceGroupType
-%type <value> ResourceGroupVCPU
-%type <value> RestrictOrCascadeOpt
-%type <statement> ReturnStmt
-%type <value> ReturningClauseOpt
-%type <statement> RevokeRoleStmt
-%type <statement> RevokeStmt
-%type <value> RoleNameString
-%type <value> RoleSpec
-%type <value> RoleSpecList
-%type <value> Rolename
-%type <value> RolenameList
-%type <statement> RollbackStmt
-%type <value> RoutineCharacteristic
-%type <value> RoutineCharacteristicListOpt
-%type <value> RoutineName
-%type <value> RowFormat
-%type <value> RowValue
-%type <value> RowValueContents
-%type <value> RowValueElementList
-%type <statement> SavepointStmt
-%type <value> SelectIntoClause
-%type <value> SelectIntoOpt
-%type <value> SelectIntoOutfileOptions
-%type <value> SelectLimitOpt
-%type <value> SelectLockClause
-%type <value> SelectLockOpt
-%type <value> SelectLockWaitOpt
-%type <value> SelectOption
-%type <value> SelectOptionListNoCacheOpt
-%type <value> SelectOptionListOpt
-%type <statement> SelectStmt
-%type <value> SelectStmtBasic
-%type <value> SelectStmtFieldList
-%type <value> SelectStmtFromDualTable
-%type <value> SelectStmtFromTable
-%type <value> SelectStmtOptions
-%type <value> SelectStmtWithoutFrom
-%type <expression> SequenceBoundValue
-%type <value> SequenceOption
-%type <value> SequenceOptionListOpt
-%type <expression> SequenceSignedInt
-%type <expression> SequenceStartValue
-%type <value> ServerOption
-%type <value> ServerOptionList
-%type <value> ServerOptionListOpt
-%type <text> ServerOptionName
-%type <value> SetAssignmentEq
-%type <value> SetCharsetName
-%type <value> SetDefaultRoleOption
-%type <statement> SetDefaultRoleStmt
-%type <expression> SetExpr
-%type <value> SetOpr
-%type <value> SetOprClause
-%type <value> SetOprClauseList
-%type <value> SetOprLimit
-%type <value> SetOprQuantifierOpt
-%type <statement> SetOprStmt
-%type <statement> SetOprStmtWithSeparateTail
-%type <statement> SetOprStmtWithoutSeparateTail
-%type <value> SetQuantifier
-%type <value> SetQuantifierDefaultAllOpt
-%type <value> SetQuantifierDefaultDistinctOpt
-%type <value> SetRoleOption
-%type <statement> SetRoleStmt
-%type <statement> SetStatementStmt
-%type <statement> SetStmt
-%type <value> ShowDatabaseNameOpt
-%type <text> ShowIndexKeyword
-%type <value> ShowLikeOrWhereOpt
-%type <value> ShowProfileArgsOpt
-%type <value> ShowProfileType
-%type <value> ShowProfileTypes
-%type <value> ShowProfileTypesOpt
-%type <value> ShowScopeOpt
-%type <statement> ShowStmt
-%type <value> ShowTableTarget
-%type <value> ShowTargetFilterable
-%type <statement> ShutdownStmt
-%type <expression> SignedLiteral
-%type <expression> SimpleExpr
-%type <value> SortDirectionOpt
-%type <value> SpAtomicOpt
-%type <statement> SpBeginStmt
-%type <value> SpCaseElseOpt
-%type <statement> SpCaseStmt
-%type <statement> SpCloseStmt
-%type <value> SpConditionValue
-%type <value> SpConditionValueList
-%type <value> SpConditionValueOpt
-%type <value> SpDeclareDefaultOpt
-%type <statement> SpDeclareStmt
-%type <value> SpElseIfClauseListOpt
-%type <value> SpElseOpt
-%type <statement> SpFetchStmt
-%type <statement> SpForBody
-%type <statement> SpForStmt
-%type <value> SpHandlerAction
-%type <statement> SpIfStmt
-%type <statement> SpIterateStmt
-%type <value> SpLabelName
-%type <value> SpLabelPrefixOpt
-%type <value> SpLabelSuffixOpt
-%type <statement> SpLeaveStmt
-%type <value> SpLocalName
-%type <value> SpLocalNameList
-%type <statement> SpLoopStmt
-%type <value> SpName
-%type <value> SpNameList
-%type <statement> SpOpenStmt
-%type <statement> SpRepeatStmt
-%type <statement> SpResignalStmt
-%type <value> SpRowField
-%type <value> SpRowFieldList
-%type <value> SpRowType
-%type <value> SpSignalInfoItem
-%type <value> SpSignalInfoItemList
-%type <value> SpSignalInfoItemListOpt
-%type <statement> SpSignalStmt
-%type <statement> SpStartTransactionStmt
-%type <statement> SpStmt
-%type <value> SpStmtList
-%type <value> SpStmtListOpt
-%type <statement> SpStmtOpt
-%type <value> SpVarName
-%type <value> SpVarNameList
-%type <value> SpWhenClause
-%type <value> SpWhenClauseList
-%type <statement> SpWhileStmt
-%type <text> SpatialFunctionName
-%type <value> SpatialType
-%type <statements> Start
-%type <value> StartingOpt
-%type <statement> Statement
-%type <value> StatementAssignment
-%type <value> StatementAssignmentList
-%type <statements> StatementList
-%type <value> StatsPersistentVal
-%type <value> StringList
-%type <value> StringLiteral
-%type <value> StringName
-%type <value> StringType
-%type <value> SubPartitionNumOpt
-%type <value> SubPartitionOpt
-%type <expression> SubSelect
-%type <expression> SumExpr
-%type <value> Symbol
-%type <expression> SystemVariable
-%type <value> TableAsName
-%type <value> TableAsNameOpt
-%type <value> TableElement
-%type <value> TableElementList
-%type <value> TableFactor
-%type <text> TableKeyword
-%type <value> TableLock
-%type <value> TableLockList
-%type <value> TableMaintenanceOption
-%type <value> TableMaintenanceOptionListOpt
-%type <value> TableName
-%type <value> TableNameList
-%type <value> TableNameListOpt
-%type <text> TableOpt
-%type <value> TableOptimizerHint
-%type <value> TableOptimizerHintList
-%type <value> TableOptimizerHintsOpt
-%type <value> TableOption
-%type <value> TableOptionList
-%type <value> TablePersistenceOpt
-%type <value> TableRef
-%type <value> TableRefs
-%type <value> TableRefsClause
-%type <statement> TableStmt
-%type <value> TableToTable
-%type <value> TableToTableList
-%type <value> TablespaceOption
-%type <value> TablespaceOptionListOpt
-%type <value> TextType
-%type <value> ThreadPriorityOpt
-%type <text> TimeUnit
-%type <text> TimestampUnit
-%type <statement> TopLevelForStmt
-%type <value> TransactionChainOpt
-%type <value> TransactionChainReleaseOpt
-%type <value> TransactionChar
-%type <value> TransactionChars
-%type <value> TransactionReleaseOpt
-%type <value> TriggerEvent
-%type <value> TriggerOrderOpt
-%type <value> TriggerTime
-%type <value> TriggerUpdateColumnsOpt
-%type <value> TrimDirection
-%type <statement> TruncateTableStmt
-%type <value> Type
-%type <value> TypeCharsetClauseOpt
-%type <value> UDFReturnType
-%type <text> UnReservedKeyword
-%type <value> UndoOpt
-%type <statement> UninstallComponentStmt
-%type <statement> UninstallPluginStmt
-%type <value> UniqueOpt
-%type <statement> UnlockTablesStmt
-%type <value> UnsignedInteger
-%type <statement> UpdateStmt
-%type <statement> UseStmt
-%type <value> UserSpec
-%type <value> UserSpecList
-%type <expression> UserVariable
-%type <value> Username
-%type <value> UsernameList
-%type <value> UsingRolesOpt
-%type <value> VCPUList
-%type <value> VCPUListOpt
-%type <text> ValuesKeyword
-%type <value> ValuesList
-%type <value> ValuesRow
-%type <value> ValuesRowList
-%type <value> ValuesSetOprGroup
-%type <value> ValuesSetOprList
-%type <value> ValuesSetOprOperand
-%type <statement> ValuesSetOprStmt
-%type <statement> ValuesStmt
-%type <value> ValuesStmtKeyword
-%type <text> Varchar
-%type <expression> Variable
-%type <value> VariableAssignment
-%type <value> VariableAssignmentListOpt
-%type <value> ViewAlgorithmOpt
-%type <value> ViewCheckOptionOpt
-%type <value> ViewFieldListOpt
-%type <value> ViewName
-%type <value> ViewSQLSecurityOpt
-%type <statement> ViewSelect
-%type <value> WeightStringAsOpt
-%type <value> WeightStringLength
-%type <value> WeightStringLevelFlagsOpt
-%type <value> WeightStringLevelItem
-%type <value> WeightStringLevelList
-%type <value> WeightStringLevelOpt
-%type <expression> WeightStringParam
-%type <value> WhenClause
-%type <value> WhenClauseList
-%type <value> WhereClause
-%type <value> WhereClauseOpt
-%type <value> WindowClauseOpt
-%type <value> WindowDefinition
-%type <value> WindowDefinitionList
-%type <value> WindowFrameBetween
-%type <value> WindowFrameBound
-%type <value> WindowFrameClauseOpt
-%type <value> WindowFrameExclusionOpt
-%type <value> WindowFrameExtent
-%type <value> WindowFrameStart
-%type <value> WindowFrameUnits
-%type <text> WindowFuncAliasName
-%type <value> WindowFuncCall
-%type <text> WindowName
-%type <value> WindowNameOrSpec
-%type <value> WindowOrderByClauseOpt
-%type <value> WindowPartitionClauseOpt
-%type <value> WindowSpec
-%type <value> WindowSpecDetails
-%type <value> WithClause
-%type <value> WithClauseItem
-%type <value> WithCycleOpt
-%type <statement> WithDeleteStmt
-%type <value> WithGrantOptionOpt
-%type <value> WithList
-%type <value> WithReadLockOpt
-%type <statement> WithSelectStmt
-%type <statement> WithUpdateStmt
-%type <value> WithinGroupOrderBy
-%type <value> XACommitExtraOpt
-%type <value> XAEndExtraOpt
-%type <value> XAIdent
-%type <value> XAStartExtraOpt
-%type <statement> XAStmt
-%type <value> YearLenOpt
+// Literals
+
+// Literal and operator tokens
+%token <text> charsetIntroducerToken                     57347 /* "UNDERSCORE_CHARSET" */
+%token <text> doubleAtIdentifierToken                    57350 /* "identifier with double leading at" */
+%token <text> identifierToken                            57346 /* "identifier" */
+%token <text> singleAtIdentifierToken                    57349 /* "identifier with single leading at" */
+%token <text> stringLiteralToken                         57348 /* "string literal" */
+%token <value> bitLiteralToken                            58087 /* "bit literal" */
+%token <value> decimalLiteralToken                        58084 /* "decimal literal" */
+%token <value> floatLiteralToken                          58083 /* "floating-point literal" */
+%token <value> hexLiteralToken                            58086 /* "hexadecimal literal" */
+%token <value> integerLiteralToken                        58085 /* "integer literal" */
+%token <value> parameterToken                             58099 /* "?" */
+
+// Operators and Punctuation
+%token <text> concatenationToken                         57355 /* "||" */
+%token <text> logicalAndToken                            57354 /* "&&" */
+%token <text> logicalOrToken                             57709
+%token <value> assignmentToken                            58089 /* ":=" */
+%token <value> bitClearToken                              58088 /* "&^" */
+%token <value> equalToken                                 58090 /* "=" */
+%token <value> greaterEqualToken                          58091 /* ">=" */
+%token <value> jsonExtractToken                           58093 /* "->" */
+%token <value> jsonUnquoteExtractToken                    58094 /* "->>" */
+%token <value> lessEqualToken                             58092 /* "<=" */
+%token <value> notEqualAngleToken                         58097 /* "<>" */
+%token <value> notEqualToken                              58096 /* "!=" */
+%token <value> nullSafeEqualToken                         58098 /* "<=>" */
+%token <value> rangeDotsToken                             58101 /* ".." */
+%token <value> shiftLeftToken                             58095 /* "<<" */
+%token <value> shiftRightToken                            58100 /* ">>" */
+%token highPrecedenceNotToken                     58102
+
+// Reserved Keywords
+%token <text> addKeyword                                 57356 /* "ADD" */
+%token <text> againstKeyword                             57568 /* "AGAINST" */
+%token <text> allKeyword                                 57357 /* "ALL" */
+%token <text> alterKeyword                               57358 /* "ALTER" */
+%token <text> analyzeKeyword                             57359 /* "ANALYZE" */
+%token <text> andKeyword                                 57360 /* "AND" */
+%token <text> asKeyword                                  57361 /* "AS" */
+%token <text> ascKeyword                                 57362 /* "ASC" */
+%token <text> betweenKeyword                             57363 /* "BETWEEN" */
+%token <text> bigintKeyword                              57364 /* "BIGINT" */
+%token <text> binaryKeyword                              57365 /* "BINARY" */
+%token <text> blobKeyword                                57366 /* "BLOB" */
+%token <text> bothKeyword                                57367 /* "BOTH" */
+%token <text> byKeyword                                  57368 /* "BY" */
+%token <text> callKeyword                                57369 /* "CALL" */
+%token <text> cascadeKeyword                             57370 /* "CASCADE" */
+%token <text> caseKeyword                                57371 /* "CASE" */
+%token <text> changeKeyword                              57372 /* "CHANGE" */
+%token <text> charKeyword                                57374 /* "CHAR" */
+%token <text> characterKeyword                           57373 /* "CHARACTER" */
+%token <text> checkKeyword                               57375 /* "CHECK" */
+%token <text> cloneKeyword                               57569 /* "CLONE" */
+%token <text> collateKeyword                             57376 /* "COLLATE" */
+%token <text> columnKeyword                              57377 /* "COLUMN" */
+%token <text> componentKeyword                           57570 /* "COMPONENT" */
+%token <text> constraintKeyword                          57378 /* "CONSTRAINT" */
+%token <text> convertKeyword                             57379 /* "CONVERT" */
+%token <text> createKeyword                              57380 /* "CREATE" */
+%token <text> crossKeyword                               57381 /* "CROSS" */
+%token <text> cumeDistKeyword                            57382 /* "CUME_DIST" */
+%token <text> currentDateKeyword                         57383 /* "CURRENT_DATE" */
+%token <text> currentRoleKeyword                         57387 /* "CURRENT_ROLE" */
+%token <text> currentTimeKeyword                         57384 /* "CURRENT_TIME" */
+%token <text> currentTimestampKeyword                    57385 /* "CURRENT_TIMESTAMP" */
+%token <text> currentUserKeyword                         57386 /* "CURRENT_USER" */
+%token <text> databaseKeyword                            57388 /* "DATABASE" */
+%token <text> databasesKeyword                           57389 /* "DATABASES" */
+%token <text> dayHourKeyword                             57390 /* "DAY_HOUR" */
+%token <text> dayMicrosecondKeyword                      57391 /* "DAY_MICROSECOND" */
+%token <text> dayMinuteKeyword                           57392 /* "DAY_MINUTE" */
+%token <text> daySecondKeyword                           57393 /* "DAY_SECOND" */
+%token <text> decimalKeyword                             57394 /* "DECIMAL" */
+%token <text> defaultKeyword                             57395 /* "DEFAULT" */
+%token <text> delayedKeyword                             57396 /* "DELAYED" */
+%token <text> deleteKeyword                              57397 /* "DELETE" */
+%token <text> denseRankKeyword                           57398 /* "DENSE_RANK" */
+%token <text> descKeyword                                57399 /* "DESC" */
+%token <text> describeKeyword                            57400 /* "DESCRIBE" */
+%token <text> diagnosticsKeyword                         57571 /* "DIAGNOSTICS" */
+%token <text> distinctKeyword                            57401 /* "DISTINCT" */
+%token <text> distinctrowKeyword                         57402 /* "DISTINCTROW" */
+%token <text> divKeyword                                 57403 /* "DIV" */
+%token <text> doubleKeyword                              57404 /* "DOUBLE" */
+%token <text> dropKeyword                                57405 /* "DROP" */
+%token <text> dualKeyword                                57406 /* "DUAL" */
+%token <text> elseKeyword                                57407 /* "ELSE" */
+%token <text> enclosedKeyword                            57408 /* "ENCLOSED" */
+%token <text> errorKeyword                               57566 /* "ERROR" */
+%token <text> escapedKeyword                             57409 /* "ESCAPED" */
+%token <text> exceptKeyword                              57412 /* "EXCEPT" */
+%token <text> existsKeyword                              57410 /* "EXISTS" */
+%token <text> expansionKeyword                           57572 /* "EXPANSION" */
+%token <text> explainKeyword                             57411 /* "EXPLAIN" */
+%token <text> falseKeyword                               57414 /* "FALSE" */
+%token <text> firstValueKeyword                          57415 /* "FIRST_VALUE" */
+%token <text> floatKeyword                               57416 /* "FLOAT" */
+%token <text> forKeyword                                 57417 /* "FOR" */
+%token <text> forceKeyword                               57418 /* "FORCE" */
+%token <text> foreignKeyword                             57419 /* "FOREIGN" */
+%token <text> fromKeyword                                57420 /* "FROM" */
+%token <text> fulltextKeyword                            57421 /* "FULLTEXT" */
+%token <text> generatedKeyword                           57422 /* "GENERATED" */
+%token <text> getKeyword                                 57573 /* "GET" */
+%token <text> grantKeyword                               57423 /* "GRANT" */
+%token <text> groupKeyword                               57424 /* "GROUP" */
+%token <text> groupsKeyword                              57425 /* "GROUPS" */
+%token <text> gtidsKeyword                               57574 /* "GTIDS" */
+%token <text> havingKeyword                              57426 /* "HAVING" */
+%token <text> highPriorityKeyword                        57427 /* "HIGH_PRIORITY" */
+%token <text> hourMicrosecondKeyword                     57428 /* "HOUR_MICROSECOND" */
+%token <text> hourMinuteKeyword                          57429 /* "HOUR_MINUTE" */
+%token <text> hourSecondKeyword                          57430 /* "HOUR_SECOND" */
+%token <text> ifKeyword                                  57431 /* "IF" */
+%token <text> ignoreKeyword                              57432 /* "IGNORE" */
+%token <text> inKeyword                                  57433 /* "IN" */
+%token <text> indexKeyword                               57434 /* "INDEX" */
+%token <text> infileKeyword                              57435 /* "INFILE" */
+%token <text> innerKeyword                               57436 /* "INNER" */
+%token <text> inoutKeyword                               57488 /* "INOUT" */
+%token <text> insertKeyword                              57441 /* "INSERT" */
+%token <text> installKeyword                             57575 /* "INSTALL" */
+%token <text> instanceKeyword                            57576 /* "INSTANCE" */
+%token <text> int1Keyword                                57443 /* "INT1" */
+%token <text> int2Keyword                                57444 /* "INT2" */
+%token <text> int3Keyword                                57445 /* "INT3" */
+%token <text> int4Keyword                                57446 /* "INT4" */
+%token <text> int8Keyword                                57447 /* "INT8" */
+%token <text> intKeyword                                 57442 /* "INT" */
+%token <text> integerKeyword                             57437 /* "INTEGER" */
+%token <text> intersectKeyword                           57413 /* "INTERSECT" */
+%token <text> intervalKeyword                            57438 /* "INTERVAL" */
+%token <text> intoKeyword                                57439 /* "INTO" */
+%token <text> isKeyword                                  57440 /* "IS" */
+%token <text> joinKeyword                                57448 /* "JOIN" */
+%token <text> jsonTableKeyword                           57565 /* "JSON_TABLE" */
+%token <text> keyKeyword                                 57449 /* "KEY" */
+%token <text> keysKeyword                                57450 /* "KEYS" */
+%token <text> killKeyword                                57451 /* "KILL" */
+%token <text> lagKeyword                                 57452 /* "LAG" */
+%token <text> lastValueKeyword                           57453 /* "LAST_VALUE" */
+%token <text> lateralKeyword                             57564 /* "LATERAL" */
+%token <text> leadKeyword                                57454 /* "LEAD" */
+%token <text> leadingKeyword                             57455 /* "LEADING" */
+%token <text> leftKeyword                                57456 /* "LEFT" */
+%token <text> likeKeyword                                57457 /* "LIKE" */
+%token <text> limitKeyword                               57458 /* "LIMIT" */
+%token <text> linearKeyword                              57460 /* "LINEAR" */
+%token <text> linesKeyword                               57459 /* "LINES" */
+%token <text> loadKeyword                                57461 /* "LOAD" */
+%token <text> localtimeKeyword                           57462 /* "LOCALTIME" */
+%token <text> localtimestampKeyword                      57463 /* "LOCALTIMESTAMP" */
+%token <text> lockKeyword                                57464 /* "LOCK" */
+%token <text> longKeyword                                57552 /* "LONG" */
+%token <text> longblobKeyword                            57465 /* "LONGBLOB" */
+%token <text> longtextKeyword                            57466 /* "LONGTEXT" */
+%token <text> lowPriorityKeyword                         57467 /* "LOW_PRIORITY" */
+%token <text> matchKeyword                               57577 /* "MATCH" */
+%token <text> maxvalueKeyword                            57468 /* "MAXVALUE" */
+%token <text> mediumblobKeyword                          57469 /* "MEDIUMBLOB" */
+%token <text> mediumintKeyword                           57470 /* "MEDIUMINT" */
+%token <text> mediumtextKeyword                          57471 /* "MEDIUMTEXT" */
+%token <text> minuteMicrosecondKeyword                   57472 /* "MINUTE_MICROSECOND" */
+%token <text> minuteSecondKeyword                        57473 /* "MINUTE_SECOND" */
+%token <text> modKeyword                                 57474 /* "MOD" */
+%token <text> naturalKeyword                             57567 /* "NATURAL" */
+%token <text> noWriteToBinlogKeyword                     57476 /* "NO_WRITE_TO_BINLOG" */
+%token <text> notKeyword                                 57475 /* "NOT" */
+%token <text> nthValueKeyword                            57477 /* "NTH_VALUE" */
+%token <text> ntileKeyword                               57478 /* "NTILE" */
+%token <text> nullKeyword                                57479 /* "NULL" */
+%token <text> numericKeyword                             57480 /* "NUMERIC" */
+%token <text> nvarcharKeyword                            57481 /* "NVARCHAR" */
+%token <text> onKeyword                                  57482 /* "ON" */
+%token <text> optionKeyword                              57483 /* "OPTION" */
+%token <text> optionallyKeyword                          57484 /* "OPTIONALLY" */
+%token <text> orKeyword                                  57485 /* "OR" */
+%token <text> orderKeyword                               57486 /* "ORDER" */
+%token <text> outKeyword                                 57489 /* "OUT" */
+%token <text> outerKeyword                               57487 /* "OUTER" */
+%token <text> overKeyword                                57490 /* "OVER" */
+%token <text> packKeysKeyword                            57491 /* "PACK_KEYS" */
+%token <text> partitionKeyword                           57492 /* "PARTITION" */
+%token <text> percentRankKeyword                         57493 /* "PERCENT_RANK" */
+%token <text> precisionKeyword                           57494 /* "PRECISION" */
+%token <text> primaryKeyword                             57495 /* "PRIMARY" */
+%token <text> procedureKeyword                           57496 /* "PROCEDURE" */
+%token <text> rangeKeyword                               57498 /* "RANGE" */
+%token <text> rankKeyword                                57499 /* "RANK" */
+%token <text> readKeyword                                57500 /* "READ" */
+%token <text> realKeyword                                57501 /* "REAL" */
+%token <text> recursiveKeyword                           57509 /* "RECURSIVE" */
+%token <text> referencesKeyword                          57502 /* "REFERENCES" */
+%token <text> regexpKeyword                              57503 /* "REGEXP" */
+%token <text> renameKeyword                              57504 /* "RENAME" */
+%token <text> repeatKeyword                              57505 /* "REPEAT" */
+%token <text> replaceKeyword                             57506 /* "REPLACE" */
+%token <text> replicaKeyword                             57578 /* "REPLICA" */
+%token <text> requireKeyword                             57507 /* "REQUIRE" */
+%token <text> resetKeyword                               57579 /* "RESET" */
+%token <text> restrictKeyword                            57508 /* "RESTRICT" */
+%token <text> returningKeyword                           57511 /* "RETURNING" */
+%token <text> revokeKeyword                              57510 /* "REVOKE" */
+%token <text> rightKeyword                               57512 /* "RIGHT" */
+%token <text> rlikeKeyword                               57513 /* "RLIKE" */
+%token <text> rowKeyword                                 57514 /* "ROW" */
+%token <text> rowNumberKeyword                           57516 /* "ROW_NUMBER" */
+%token <text> rowsKeyword                                57515 /* "ROWS" */
+%token <text> secondMicrosecondKeyword                   57517 /* "SECOND_MICROSECOND" */
+%token <text> selectKeyword                              57518 /* "SELECT" */
+%token <text> setKeyword                                 57519 /* "SET" */
+%token <text> shardRowIdBitsKeyword                      57497 /* "SHARD_ROW_ID_BITS" */
+%token <text> showKeyword                                57520 /* "SHOW" */
+%token <text> shutdownKeyword                            57580 /* "SHUTDOWN" */
+%token <text> smallintKeyword                            57521 /* "SMALLINT" */
+%token <text> soundsKeyword                              57581 /* "SOUNDS" */
+%token <text> spatialKeyword                             57585 /* "SPATIAL" */
+%token <text> sqlBigResultKeyword                        57523 /* "SQL_BIG_RESULT" */
+%token <text> sqlCalcFoundRowsKeyword                    57524 /* "SQL_CALC_FOUND_ROWS" */
+%token <text> sqlKeyword                                 57522 /* "SQL" */
+%token <text> sqlSmallResultKeyword                      57525 /* "SQL_SMALL_RESULT" */
+%token <text> sslKeyword                                 57526 /* "SSL" */
+%token <text> stackedKeyword                             57582 /* "STACKED" */
+%token <text> startingKeyword                            57527 /* "STARTING" */
+%token <text> stopKeyword                                57583 /* "STOP" */
+%token <text> storedKeyword                              57530 /* "STORED" */
+%token <text> straightJoinKeyword                        57528 /* "STRAIGHT_JOIN" */
+%token <text> tableKeyword                               57529 /* "TABLE" */
+%token <text> terminatedKeyword                          57531 /* "TERMINATED" */
+%token <text> thenKeyword                                57532 /* "THEN" */
+%token <text> tinyblobKeyword                            57533 /* "TINYBLOB" */
+%token <text> tinyintKeyword                             57534 /* "TINYINT" */
+%token <text> tinytextKeyword                            57535 /* "TINYTEXT" */
+%token <text> toKeyword                                  57536 /* "TO" */
+%token <text> trailingKeyword                            57537 /* "TRAILING" */
+%token <text> triggerKeyword                             57538 /* "TRIGGER" */
+%token <text> trueKeyword                                57539 /* "TRUE" */
+%token <text> uninstallKeyword                           57584 /* "UNINSTALL" */
+%token <text> unionKeyword                               57541 /* "UNION" */
+%token <text> uniqueKeyword                              57540 /* "UNIQUE" */
+%token <text> unlockKeyword                              57542 /* "UNLOCK" */
+%token <text> unsignedKeyword                            57543 /* "UNSIGNED" */
+%token <text> updateKeyword                              57544 /* "UPDATE" */
+%token <text> usageKeyword                               57545 /* "USAGE" */
+%token <text> useKeyword                                 57546 /* "USE" */
+%token <text> usingKeyword                               57547 /* "USING" */
+%token <text> utcDateKeyword                             57548 /* "UTC_DATE" */
+%token <text> utcTimeKeyword                             57550 /* "UTC_TIME" */
+%token <text> utcTimestampKeyword                        57549 /* "UTC_TIMESTAMP" */
+%token <text> valuesKeyword                              57551 /* "VALUES" */
+%token <text> varbinaryKeyword                           57554 /* "VARBINARY" */
+%token <text> varcharKeyword                             57553 /* "VARCHAR" */
+%token <text> virtualKeyword                             57555 /* "VIRTUAL" */
+%token <text> whenKeyword                                57556 /* "WHEN" */
+%token <text> whereKeyword                               57557 /* "WHERE" */
+%token <text> windowKeyword                              57559 /* "WINDOW" */
+%token <text> withKeyword                                57560 /* "WITH" */
+%token <text> writeKeyword                               57558 /* "WRITE" */
+%token <text> xorKeyword                                 57561 /* "XOR" */
+%token <text> yearMonthKeyword                           57562 /* "YEAR_MONTH" */
+%token <text> zerofillKeyword                            57563 /* "ZEROFILL" */
+
+// Nonreserved Keywords
+
+// Nonreserved: Unreserved
+
+// Keyword tokens
+%token <text> accountKeyword                             57586 /* "ACCOUNT" */
+%token <text> actionKeyword                              57587 /* "ACTION" */
+%token <text> afterKeyword                               57588 /* "AFTER" */
+%token <text> aggregateKeyword                           57851 /* "AGGREGATE" */
+%token <text> algorithmKeyword                           57590 /* "ALGORITHM" */
+%token <text> alwaysKeyword                              57589 /* "ALWAYS" */
+%token <text> analyseKeyword                             57999 /* "ANALYSE" */
+%token <text> anyKeyword                                 57591 /* "ANY" */
+%token <text> arrayKeyword                               57914 /* "ARRAY" */
+%token <text> asciiKeyword                               57592 /* "ASCII" */
+%token <text> assignGtidsToAnonymousTransactionsKeyword  57971 /* "ASSIGN_GTIDS_TO_ANONYMOUS_TRANSACTIONS" */
+%token <text> atKeyword                                  57795 /* "AT" */
+%token <text> atomicKeyword                              57813 /* "ATOMIC" */
+%token <text> autoIncrementKeyword                       57593 /* "AUTO_INCREMENT" */
+%token <text> autoextendSizeKeyword                      57868 /* "AUTOEXTEND_SIZE" */
+%token <text> avgKeyword                                 57595 /* "AVG" */
+%token <text> avgRowLengthKeyword                        57594 /* "AVG_ROW_LENGTH" */
+%token <text> backupKeyword                              57596 /* "BACKUP" */
+%token <text> beforeKeyword                              57793 /* "BEFORE" */
+%token <text> beginKeyword                               57597 /* "BEGIN" */
+%token <text> binlogKeyword                              57598 /* "BINLOG" */
+%token <text> bitKeyword                                 57599 /* "BIT" */
+%token <text> blockKeyword                               57600 /* "BLOCK" */
+%token <text> boolKeyword                                57602 /* "BOOL" */
+%token <text> booleanKeyword                             57601 /* "BOOLEAN" */
+%token <text> btreeKeyword                               57603 /* "BTREE" */
+%token <text> bucketsKeyword                             57794 /* "BUCKETS" */
+%token <text> byteKeyword                                57605 /* "BYTE" */
+%token <text> cacheKeyword                               57845 /* "CACHE" */
+%token <text> cascadedKeyword                            57606 /* "CASCADED" */
+%token <text> chainKeyword                               57607 /* "CHAIN" */
+%token <text> channelKeyword                             57902 /* "CHANNEL" */
+%token <text> charsetKeyword                             57608 /* "CHARSET" */
+%token <text> checksumKeyword                            57609 /* "CHECKSUM" */
+%token <text> cipherKeyword                              57610 /* "CIPHER" */
+%token <text> cleanupKeyword                             57611 /* "CLEANUP" */
+%token <text> clientKeyword                              57612 /* "CLIENT" */
+%token <text> closeKeyword                               57814 /* "CLOSE" */
+%token <text> coalesceKeyword                            57613 /* "COALESCE" */
+%token <text> collationKeyword                           57614 /* "COLLATION" */
+%token <text> columnsKeyword                             57615 /* "COLUMNS" */
+%token <text> commentKeyword                             57616 /* "COMMENT" */
+%token <text> commitKeyword                              57617 /* "COMMIT" */
+%token <text> committedKeyword                           57618 /* "COMMITTED" */
+%token <text> compactKeyword                             57619 /* "COMPACT" */
+%token <text> completionKeyword                          57796 /* "COMPLETION" */
+%token <text> compressedKeyword                          57620 /* "COMPRESSED" */
+%token <text> compressionKeyword                         57621 /* "COMPRESSION" */
+%token <text> concurrentKeyword                          57917 /* "CONCURRENT" */
+%token <text> conditionKeyword                           57815 /* "CONDITION" */
+%token <text> connectionKeyword                          57622 /* "CONNECTION" */
+%token <text> consistentKeyword                          57623 /* "CONSISTENT" */
+%token <text> containsKeyword                            57797 /* "CONTAINS" */
+%token <text> contextKeyword                             57624 /* "CONTEXT" */
+%token <text> continueKeyword                            57816 /* "CONTINUE" */
+%token <text> cpuKeyword                                 57625 /* "CPU" */
+%token <text> cubeKeyword                                57860 /* "CUBE" */
+%token <text> currentKeyword                             57626 /* "CURRENT" */
+%token <text> currentPosKeyword                          57993 /* "CURRENT_POS" */
+%token <text> cursorKeyword                              57817 /* "CURSOR" */
+%token <text> cycleKeyword                               57846 /* "CYCLE" */
+%token <text> dataKeyword                                57628 /* "DATA" */
+%token <text> datafileKeyword                            57862 /* "DATAFILE" */
+%token <text> dateKeyword                                57629 /* "DATE" */
+%token <text> datetimeKeyword                            57630 /* "DATETIME" */
+%token <text> dayKeyword                                 57627 /* "DAY" */
+%token <text> deallocateKeyword                          57631 /* "DEALLOCATE" */
+%token <text> declareKeyword                             57818 /* "DECLARE" */
+%token <text> defaultAuthKeyword                         57991 /* "DEFAULT_AUTH" */
+%token <text> definerKeyword                             57632 /* "DEFINER" */
+%token <text> delayKeyWriteKeyword                       57633 /* "DELAY_KEY_WRITE" */
+%token <text> deterministicKeyword                       57798 /* "DETERMINISTIC" */
+%token <text> directoryKeyword                           57903 /* "DIRECTORY" */
+%token <text> disableKeyword                             57634 /* "DISABLE" */
+%token <text> discardKeyword                             57883 /* "DISCARD" */
+%token <text> doDomainIdsKeyword                         57976 /* "DO_DOMAIN_IDS" */
+%token <text> doKeyword                                  57635 /* "DO" */
+%token <text> dumpfileKeyword                            57890 /* "DUMPFILE" */
+%token <text> duplicateKeyword                           57636 /* "DUPLICATE" */
+%token <text> dynamicKeyword                             57637 /* "DYNAMIC" */
+%token <text> eachKeyword                                57799 /* "EACH" */
+%token <text> elseifKeyword                              57819 /* "ELSEIF" */
+%token <text> emptyKeyword                               57901 /* "EMPTY" */
+%token <text> enableKeyword                              57638 /* "ENABLE" */
+%token <text> endKeyword                                 57639 /* "END" */
+%token <text> endsKeyword                                57800 /* "ENDS" */
+%token <text> engineKeyword                              57640 /* "ENGINE" */
+%token <text> enginesKeyword                             57641 /* "ENGINES" */
+%token <text> enumKeyword                                57642 /* "ENUM" */
+%token <text> errorsKeyword                              57783 /* "ERRORS" */
+%token <text> escapeKeyword                              57645 /* "ESCAPE" */
+%token <text> eventKeyword                               57643 /* "EVENT" */
+%token <text> eventsKeyword                              57644 /* "EVENTS" */
+%token <text> everyKeyword                               57801 /* "EVERY" */
+%token <text> exchangeKeyword                            57882 /* "EXCHANGE" */
+%token <text> excludeKeyword                             57646 /* "EXCLUDE" */
+%token <text> exclusiveKeyword                           57647 /* "EXCLUSIVE" */
+%token <text> executeKeyword                             57648 /* "EXECUTE" */
+%token <text> exitKeyword                                57820 /* "EXIT" */
+%token <text> expireKeyword                              57649 /* "EXPIRE" */
+%token <text> extendedKeyword                            57650 /* "EXTENDED" */
+%token <text> extentSizeKeyword                          57866 /* "EXTENT_SIZE" */
+%token <text> faultsKeyword                              57656 /* "FAULTS" */
+%token <text> fetchKeyword                               57821 /* "FETCH" */
+%token <text> fieldsKeyword                              57657 /* "FIELDS" */
+%token <text> fileBlockSizeKeyword                       57865 /* "FILE_BLOCK_SIZE" */
+%token <text> firstKeyword                               57658 /* "FIRST" */
+%token <text> fixedKeyword                               57659 /* "FIXED" */
+%token <text> flushKeyword                               57660 /* "FLUSH" */
+%token <text> followingKeyword                           57661 /* "FOLLOWING" */
+%token <text> followsKeyword                             57802 /* "FOLLOWS" */
+%token <text> formatKeyword                              57662 /* "FORMAT" */
+%token <text> foundKeyword                               57822 /* "FOUND" */
+%token <text> fullKeyword                                57663 /* "FULL" */
+%token <text> functionKeyword                            57664 /* "FUNCTION" */
+%token <text> generateKeyword                            57997 /* "GENERATE" */
+%token <text> geometryKeyword                            58000 /* "GEOMETRY" */
+%token <text> geometrycollectionKeyword                  58007 /* "GEOMETRYCOLLECTION" */
+%token <text> getMasterPublicKeyKeyword                  57958 /* "GET_MASTER_PUBLIC_KEY" */
+%token <text> getSourcePublicKeyKeyword                  57959 /* "GET_SOURCE_PUBLIC_KEY" */
+%token <text> globalKeyword                              57760 /* "GLOBAL" */
+%token <text> grantsKeyword                              57665 /* "GRANTS" */
+%token <text> gtidOnlyKeyword                            57973 /* "GTID_ONLY" */
+%token <text> handlerKeyword                             57823 /* "HANDLER" */
+%token <text> hashKeyword                                57666 /* "HASH" */
+%token <text> hourKeyword                                57667 /* "HOUR" */
+%token <text> identifiedKeyword                          57668 /* "IDENTIFIED" */
+%token <text> ignoreDomainIdsKeyword                     57977 /* "IGNORE_DOMAIN_IDS" */
+%token <text> ignoreServerIdsKeyword                     57975 /* "IGNORE_SERVER_IDS" */
+%token <text> immediateKeyword                           57651 /* "IMMEDIATE" */
+%token <text> importKeyword                              57884 /* "IMPORT" */
+%token <text> incrementKeyword                           57843 /* "INCREMENT" */
+%token <text> indexesKeyword                             57671 /* "INDEXES" */
+%token <text> inet4Keyword                               57788 /* "INET4" */
+%token <text> inet6Keyword                               57789 /* "INET6" */
+%token <text> initialSizeKeyword                         57867 /* "INITIAL_SIZE" */
+%token <text> invisibleKeyword                           57895 /* "INVISIBLE" */
+%token <text> invokerKeyword                             57672 /* "INVOKER" */
+%token <text> ioKeyword                                  57673 /* "IO" */
+%token <text> ioThreadKeyword                            57904 /* "IO_THREAD" */
+%token <text> ipcKeyword                                 57674 /* "IPC" */
+%token <text> isolationKeyword                           57669 /* "ISOLATION" */
+%token <text> issuerKeyword                              57670 /* "ISSUER" */
+%token <text> iterateKeyword                             57824 /* "ITERATE" */
+%token <text> jsonKeyword                                57675 /* "JSON" */
+%token <text> keyBlockSizeKeyword                        57677 /* "KEY_BLOCK_SIZE" */
+%token <text> languageKeyword                            57803 /* "LANGUAGE" */
+%token <text> lastKeyword                                57679 /* "LAST" */
+%token <text> leaveKeyword                               57825 /* "LEAVE" */
+%token <text> leavesKeyword                              57905 /* "LEAVES" */
+%token <text> lessKeyword                                57680 /* "LESS" */
+%token <text> levelKeyword                               57681 /* "LEVEL" */
+%token <text> linestringKeyword                          58002 /* "LINESTRING" */
+%token <text> localKeyword                               57678 /* "LOCAL" */
+%token <text> lockedKeyword                              57837 /* "LOCKED" */
+%token <text> logKeyword                                 57792 /* "LOG" */
+%token <text> logfileKeyword                             57873 /* "LOGFILE" */
+%token <text> logsKeyword                                57791 /* "LOGS" */
+%token <text> loopKeyword                                57826 /* "LOOP" */
+%token <text> masterAutoPositionKeyword                  57966 /* "MASTER_AUTO_POSITION" */
+%token <text> masterBindKeyword                          57920 /* "MASTER_BIND" */
+%token <text> masterCompressionAlgorithmsKeyword         57962 /* "MASTER_COMPRESSION_ALGORITHMS" */
+%token <text> masterConnectRetryKeyword                  57928 /* "MASTER_CONNECT_RETRY" */
+%token <text> masterDelayKeyword                         57932 /* "MASTER_DELAY" */
+%token <text> masterDemoteToReplicaKeyword               57980 /* "MASTER_DEMOTE_TO_REPLICA" */
+%token <text> masterDemoteToSlaveKeyword                 57979 /* "MASTER_DEMOTE_TO_SLAVE" */
+%token <text> masterGTIDPosKeyword                       57987 /* "MASTER_GTID_POS" */
+%token <text> masterHeartbeatPeriodKeyword               57960 /* "MASTER_HEARTBEAT_PERIOD" */
+%token <text> masterHostKeyword                          57918 /* "MASTER_HOST" */
+%token <text> masterKeyword                              57682 /* "MASTER" */
+%token <text> masterLogFileKeyword                       57981 /* "MASTER_LOG_FILE" */
+%token <text> masterLogPosKeyword                        57983 /* "MASTER_LOG_POS" */
+%token <text> masterPasswordKeyword                      57924 /* "MASTER_PASSWORD" */
+%token <text> masterPortKeyword                          57926 /* "MASTER_PORT" */
+%token <text> masterPublicKeyPathKeyword                 57956 /* "MASTER_PUBLIC_KEY_PATH" */
+%token <text> masterRetryCountKeyword                    57930 /* "MASTER_RETRY_COUNT" */
+%token <text> masterSSLCaKeyword                         57936 /* "MASTER_SSL_CA" */
+%token <text> masterSSLCapathKeyword                     57938 /* "MASTER_SSL_CAPATH" */
+%token <text> masterSSLCertKeyword                       57940 /* "MASTER_SSL_CERT" */
+%token <text> masterSSLCipherKeyword                     57942 /* "MASTER_SSL_CIPHER" */
+%token <text> masterSSLCrlKeyword                        57948 /* "MASTER_SSL_CRL" */
+%token <text> masterSSLCrlpathKeyword                    57950 /* "MASTER_SSL_CRLPATH" */
+%token <text> masterSSLKeyKeyword                        57944 /* "MASTER_SSL_KEY" */
+%token <text> masterSSLKeyword                           57934 /* "MASTER_SSL" */
+%token <text> masterSSLVerifyServerCertKeyword           57946 /* "MASTER_SSL_VERIFY_SERVER_CERT" */
+%token <text> masterTLSCiphersuitesKeyword               57954 /* "MASTER_TLS_CIPHERSUITES" */
+%token <text> masterTLSVersionKeyword                    57952 /* "MASTER_TLS_VERSION" */
+%token <text> masterUseGTIDKeyword                       57978 /* "MASTER_USE_GTID" */
+%token <text> masterUserKeyword                          57922 /* "MASTER_USER" */
+%token <text> masterZstdCompressionLevelKeyword          57964 /* "MASTER_ZSTD_COMPRESSION_LEVEL" */
+%token <text> maxConnectionsPerHourKeyword               57689 /* "MAX_CONNECTIONS_PER_HOUR" */
+%token <text> maxQueriesPerHourKeyword                   57690 /* "MAX_QUERIES_PER_HOUR" */
+%token <text> maxRowsKeyword                             57688 /* "MAX_ROWS" */
+%token <text> maxSizeKeyword                             57869 /* "MAX_SIZE" */
+%token <text> maxUpdatesPerHourKeyword                   57691 /* "MAX_UPDATES_PER_HOUR" */
+%token <text> maxUserConnectionsKeyword                  57692 /* "MAX_USER_CONNECTIONS" */
+%token <text> memberKeyword                              57906 /* "MEMBER" */
+%token <text> memoryKeyword                              57693 /* "MEMORY" */
+%token <text> mergeKeyword                               57694 /* "MERGE" */
+%token <text> microsecondKeyword                         57683 /* "MICROSECOND" */
+%token <text> migrateKeyword                             57856 /* "MIGRATE" */
+%token <text> minRowsKeyword                             57695 /* "MIN_ROWS" */
+%token <text> minuteKeyword                              57684 /* "MINUTE" */
+%token <text> minvalueKeyword                            57844 /* "MINVALUE" */
+%token <text> modeKeyword                                57685 /* "MODE" */
+%token <text> modifiesKeyword                            57804 /* "MODIFIES" */
+%token <text> modifyKeyword                              57686 /* "MODIFY" */
+%token <text> monthKeyword                               57687 /* "MONTH" */
+%token <text> multilinestringKeyword                     58005 /* "MULTILINESTRING" */
+%token <text> multipointKeyword                          58004 /* "MULTIPOINT" */
+%token <text> multipolygonKeyword                        58006 /* "MULTIPOLYGON" */
+%token <text> namesKeyword                               57696 /* "NAMES" */
+%token <text> nationalKeyword                            57697 /* "NATIONAL" */
+%token <text> nestedKeyword                              57899 /* "NESTED" */
+%token <text> networkNamespaceKeyword                    57974 /* "NETWORK_NAMESPACE" */
+%token <text> neverKeyword                               57698 /* "NEVER" */
+%token <text> nextKeyword                                57907 /* "NEXT" */
+%token <text> noKeyword                                  57699 /* "NO" */
+%token <text> nocacheKeyword                             57850 /* "NOCACHE" */
+%token <text> nocycleKeyword                             57849 /* "NOCYCLE" */
+%token <text> nodegroupKeyword                           57870 /* "NODEGROUP" */
+%token <text> nomaxvalueKeyword                          57847 /* "NOMAXVALUE" */
+%token <text> nominvalueKeyword                          57848 /* "NOMINVALUE" */
+%token <text> noneKeyword                                57700 /* "NONE" */
+%token <text> nowaitKeyword                              57835 /* "NOWAIT" */
+%token <text> nullsKeyword                               57701 /* "NULLS" */
+%token <text> objectKeyword                              57915 /* "OBJECT" */
+%token <text> ofKeyword                                  57805 /* "OF" */
+%token <text> offKeyword                                 57998 /* "OFF" */
+%token <text> offsetKeyword                              57702 /* "OFFSET" */
+%token <text> oneKeyword                                 57858 /* "ONE" */
+%token <text> onlyKeyword                                57703 /* "ONLY" */
+%token <text> openKeyword                                57753 /* "OPEN" */
+%token <text> optimizeKeyword                            57892 /* "OPTIMIZE" */
+%token <text> optionsKeyword                             57864 /* "OPTIONS" */
+%token <text> ordinalityKeyword                          57900 /* "ORDINALITY" */
+%token <text> othersKeyword                              57704 /* "OTHERS" */
+%token <text> outfileKeyword                             57889 /* "OUTFILE" */
+%token <text> pageKeyword                                57705 /* "PAGE" */
+%token <text> partitioningKeyword                        57888 /* "PARTITIONING" */
+%token <text> partitionsKeyword                          57707 /* "PARTITIONS" */
+%token <text> passwordKeyword                            57706 /* "PASSWORD" */
+%token <text> pathKeyword                                57898 /* "PATH" */
+%token <text> periodKeyword                              57708 /* "PERIOD" */
+%token <text> persistKeyword                             57652 /* "PERSIST" */
+%token <text> persistOnlyKeyword                         57653 /* "PERSIST_ONLY" */
+%token <text> persistentKeyword                          57654 /* "PERSISTENT" */
+%token <text> phaseKeyword                               57859 /* "PHASE" */
+%token <text> pluginDirKeyword                           57992 /* "PLUGIN_DIR" */
+%token <text> pluginKeyword                              57908 /* "PLUGIN" */
+%token <text> pluginsKeyword                             57710 /* "PLUGINS" */
+%token <text> pointKeyword                               58001 /* "POINT" */
+%token <text> polygonKeyword                             58003 /* "POLYGON" */
+%token <text> precedesKeyword                            57806 /* "PRECEDES" */
+%token <text> precedingKeyword                           57711 /* "PRECEDING" */
+%token <text> prepareKeyword                             57712 /* "PREPARE" */
+%token <text> preserveKeyword                            57807 /* "PRESERVE" */
+%token <text> prevKeyword                                57909 /* "PREV" */
+%token <text> privilegeChecksUserKeyword                 57972 /* "PRIVILEGE_CHECKS_USER" */
+%token <text> privilegesKeyword                          57713 /* "PRIVILEGES" */
+%token <text> processKeyword                             57714 /* "PROCESS" */
+%token <text> processlistKeyword                         57715 /* "PROCESSLIST" */
+%token <text> profileKeyword                             57716 /* "PROFILE" */
+%token <text> profilesKeyword                            57717 /* "PROFILES" */
+%token <text> purgeKeyword                               57790 /* "PURGE" */
+%token <text> quarterKeyword                             57718 /* "QUARTER" */
+%token <text> queriesKeyword                             57720 /* "QUERIES" */
+%token <text> queryKeyword                               57719 /* "QUERY" */
+%token <text> quickKeyword                               57721 /* "QUICK" */
+%token <text> readsKeyword                               57808 /* "READS" */
+%token <text> recoverKeyword                             57722 /* "RECOVER" */
+%token <text> redoBufferSizeKeyword                      57876 /* "REDO_BUFFER_SIZE" */
+%token <text> redundantKeyword                           57723 /* "REDUNDANT" */
+%token <text> relayLogFileKeyword                        57985 /* "RELAY_LOG_FILE" */
+%token <text> relayLogPosKeyword                         57986 /* "RELAY_LOG_POS" */
+%token <text> releaseKeyword                             57840 /* "RELEASE" */
+%token <text> reloadKeyword                              57724 /* "RELOAD" */
+%token <text> removeKeyword                              57887 /* "REMOVE" */
+%token <text> reorganizeKeyword                          57881 /* "REORGANIZE" */
+%token <text> repairKeyword                              57891 /* "REPAIR" */
+%token <text> repeatableKeyword                          57725 /* "REPEATABLE" */
+%token <text> replicaPosKeyword                          57995 /* "REPLICA_POS" */
+%token <text> replicasKeyword                            57910 /* "REPLICAS" */
+%token <text> replicationKeyword                         57727 /* "REPLICATION" */
+%token <text> requireRowFormatKeyword                    57969 /* "REQUIRE_ROW_FORMAT" */
+%token <text> requireTablePrimaryKeyCheckKeyword         57970 /* "REQUIRE_TABLE_PRIMARY_KEY_CHECK" */
+%token <text> resignalKeyword                            57827 /* "RESIGNAL" */
+%token <text> resourceKeyword                            57872 /* "RESOURCE" */
+%token <text> respectKeyword                             57726 /* "RESPECT" */
+%token <text> resumeKeyword                              57855 /* "RESUME" */
+%token <text> returnKeyword                              57810 /* "RETURN" */
+%token <text> returnsKeyword                             57809 /* "RETURNS" */
+%token <text> reverseKeyword                             57728 /* "REVERSE" */
+%token <text> roleKeyword                                57729 /* "ROLE" */
+%token <text> rollbackKeyword                            57730 /* "ROLLBACK" */
+%token <text> rollupKeyword                              57838 /* "ROLLUP" */
+%token <text> routineKeyword                             57731 /* "ROUTINE" */
+%token <text> rowCountKeyword                            57732 /* "ROW_COUNT" */
+%token <text> rowFormatKeyword                           57733 /* "ROW_FORMAT" */
+%token <text> rtreeKeyword                               57604 /* "RTREE" */
+%token <text> savepointKeyword                           57841 /* "SAVEPOINT" */
+%token <text> scalarKeyword                              57916 /* "SCALAR" */
+%token <text> scheduleKeyword                            57811 /* "SCHEDULE" */
+%token <text> secondKeyword                              57734 /* "SECOND" */
+%token <text> securityKeyword                            57735 /* "SECURITY" */
+%token <text> separatorKeyword                           57736 /* "SEPARATOR" */
+%token <text> sequenceKeyword                            57842 /* "SEQUENCE" */
+%token <text> serialKeyword                              57676 /* "SERIAL" */
+%token <text> serializableKeyword                        57737 /* "SERIALIZABLE" */
+%token <text> serverKeyword                              57861 /* "SERVER" */
+%token <text> sessionKeyword                             57738 /* "SESSION" */
+%token <text> shareKeyword                               57739 /* "SHARE" */
+%token <text> sharedKeyword                              57740 /* "SHARED" */
+%token <text> signalKeyword                              57828 /* "SIGNAL" */
+%token <text> signedKeyword                              57741 /* "SIGNED" */
+%token <text> skipKeyword                                57836 /* "SKIP" */
+%token <text> slaveKeyword                               57742 /* "SLAVE" */
+%token <text> slavePosKeyword                            57994 /* "SLAVE_POS" */
+%token <text> slavesKeyword                              57911 /* "SLAVES" */
+%token <text> slowKeyword                                57743 /* "SLOW" */
+%token <text> snapshotKeyword                            57744 /* "SNAPSHOT" */
+%token <text> someKeyword                                57759 /* "SOME" */
+%token <text> sonameKeyword                              57852 /* "SONAME" */
+%token <text> sourceAutoPositionKeyword                  57967 /* "SOURCE_AUTO_POSITION" */
+%token <text> sourceBindKeyword                          57921 /* "SOURCE_BIND" */
+%token <text> sourceCompressionAlgorithmsKeyword         57963 /* "SOURCE_COMPRESSION_ALGORITHMS" */
+%token <text> sourceConnectRetryKeyword                  57929 /* "SOURCE_CONNECT_RETRY" */
+%token <text> sourceConnectionAutoFailoverKeyword        57968 /* "SOURCE_CONNECTION_AUTO_FAILOVER" */
+%token <text> sourceDelayKeyword                         57933 /* "SOURCE_DELAY" */
+%token <text> sourceHeartbeatPeriodKeyword               57961 /* "SOURCE_HEARTBEAT_PERIOD" */
+%token <text> sourceHostKeyword                          57919 /* "SOURCE_HOST" */
+%token <text> sourceKeyword                              57754 /* "SOURCE" */
+%token <text> sourceLogFileKeyword                       57982 /* "SOURCE_LOG_FILE" */
+%token <text> sourceLogPosKeyword                        57984 /* "SOURCE_LOG_POS" */
+%token <text> sourcePasswordKeyword                      57925 /* "SOURCE_PASSWORD" */
+%token <text> sourcePortKeyword                          57927 /* "SOURCE_PORT" */
+%token <text> sourcePublicKeyPathKeyword                 57957 /* "SOURCE_PUBLIC_KEY_PATH" */
+%token <text> sourceRetryCountKeyword                    57931 /* "SOURCE_RETRY_COUNT" */
+%token <text> sourceSSLCaKeyword                         57937 /* "SOURCE_SSL_CA" */
+%token <text> sourceSSLCapathKeyword                     57939 /* "SOURCE_SSL_CAPATH" */
+%token <text> sourceSSLCertKeyword                       57941 /* "SOURCE_SSL_CERT" */
+%token <text> sourceSSLCipherKeyword                     57943 /* "SOURCE_SSL_CIPHER" */
+%token <text> sourceSSLCrlKeyword                        57949 /* "SOURCE_SSL_CRL" */
+%token <text> sourceSSLCrlpathKeyword                    57951 /* "SOURCE_SSL_CRLPATH" */
+%token <text> sourceSSLKeyKeyword                        57945 /* "SOURCE_SSL_KEY" */
+%token <text> sourceSSLKeyword                           57935 /* "SOURCE_SSL" */
+%token <text> sourceSSLVerifyServerCertKeyword           57947 /* "SOURCE_SSL_VERIFY_SERVER_CERT" */
+%token <text> sourceTLSCiphersuitesKeyword               57955 /* "SOURCE_TLS_CIPHERSUITES" */
+%token <text> sourceTLSVersionKeyword                    57953 /* "SOURCE_TLS_VERSION" */
+%token <text> sourceUserKeyword                          57923 /* "SOURCE_USER" */
+%token <text> sourceZstdCompressionLevelKeyword          57965 /* "SOURCE_ZSTD_COMPRESSION_LEVEL" */
+%token <text> sqlAfterGtidsKeyword                       57989 /* "SQL_AFTER_GTIDS" */
+%token <text> sqlAfterMtsGapsKeyword                     57990 /* "SQL_AFTER_MTS_GAPS" */
+%token <text> sqlBeforeGtidsKeyword                      57988 /* "SQL_BEFORE_GTIDS" */
+%token <text> sqlBufferResultKeyword                     57745 /* "SQL_BUFFER_RESULT" */
+%token <text> sqlCacheKeyword                            57746 /* "SQL_CACHE" */
+%token <text> sqlNoCacheKeyword                          57747 /* "SQL_NO_CACHE" */
+%token <text> sqlStateKeyword                            57830 /* "SQLSTATE" */
+%token <text> sqlThreadKeyword                           57912 /* "SQL_THREAD" */
+%token <text> sqlexceptionKeyword                        57829 /* "SQLEXCEPTION" */
+%token <text> sqlwarningKeyword                          57831 /* "SQLWARNING" */
+%token <text> sridKeyword                                58008 /* "SRID" */
+%token <text> startKeyword                               57748 /* "START" */
+%token <text> startsKeyword                              57812 /* "STARTS" */
+%token <text> statementKeyword                           57655 /* "STATEMENT" */
+%token <text> statsPersistentKeyword                     57749 /* "STATS_PERSISTENT" */
+%token <text> statusKeyword                              57750 /* "STATUS" */
+%token <text> streamKeyword                              57996 /* "STREAM" */
+%token <text> stringKeyword                              57853 /* "STRING" */
+%token <text> subjectKeyword                             57755 /* "SUBJECT" */
+%token <text> subpartitionKeyword                        57756 /* "SUBPARTITION" */
+%token <text> subpartitionsKeyword                       57757 /* "SUBPARTITIONS" */
+%token <text> superKeyword                               57758 /* "SUPER" */
+%token <text> suspendKeyword                             57857 /* "SUSPEND" */
+%token <text> swapsKeyword                               57751 /* "SWAPS" */
+%token <text> switchesKeyword                            57752 /* "SWITCHES" */
+%token <text> systemKeyword                              57880 /* "SYSTEM" */
+%token <text> tablesKeyword                              57761 /* "TABLES" */
+%token <text> tablespaceKeyword                          57762 /* "TABLESPACE" */
+%token <text> temporaryKeyword                           57763 /* "TEMPORARY" */
+%token <text> temptableKeyword                           57764 /* "TEMPTABLE" */
+%token <text> textKeyword                                57765 /* "TEXT" */
+%token <text> thanKeyword                                57766 /* "THAN" */
+%token <text> threadPriorityKeyword                      57877 /* "THREAD_PRIORITY" */
+%token <text> tiesKeyword                                57768 /* "TIES" */
+%token <text> timeKeyword                                57767 /* "TIME" */
+%token <text> timestampKeyword                           57769 /* "TIMESTAMP" */
+%token <text> traditionalKeyword                         57896 /* "TRADITIONAL" */
+%token <text> transactionKeyword                         57770 /* "TRANSACTION" */
+%token <text> treeKeyword                                57897 /* "TREE" */
+%token <text> triggersKeyword                            57771 /* "TRIGGERS" */
+%token <text> truncateKeyword                            57772 /* "TRUNCATE" */
+%token <text> typeKeyword                                57879 /* "TYPE" */
+%token <text> unboundedKeyword                           57773 /* "UNBOUNDED" */
+%token <text> uncommittedKeyword                         57774 /* "UNCOMMITTED" */
+%token <text> undefinedKeyword                           57777 /* "UNDEFINED" */
+%token <text> undoBufferSizeKeyword                      57875 /* "UNDO_BUFFER_SIZE" */
+%token <text> undoKeyword                                57832 /* "UNDO" */
+%token <text> undofileKeyword                            57878 /* "UNDOFILE" */
+%token <text> unknownKeyword                             57775 /* "UNKNOWN" */
+%token <text> untilKeyword                               57833 /* "UNTIL" */
+%token <text> upgradeKeyword                             57893 /* "UPGRADE" */
+%token <text> userKeyword                                57776 /* "USER" */
+%token <text> uuidKeyword                                57787 /* "UUID" */
+%token <text> validationKeyword                          57885 /* "VALIDATION" */
+%token <text> valueKeyword                               57778 /* "VALUE" */
+%token <text> variablesKeyword                           57779 /* "VARIABLES" */
+%token <text> vcpuKeyword                                57874 /* "VCPU" */
+%token <text> viewKeyword                                57780 /* "VIEW" */
+%token <text> visibleKeyword                             57894 /* "VISIBLE" */
+%token <text> waitKeyword                                57871 /* "WAIT" */
+%token <text> warningsKeyword                            57781 /* "WARNINGS" */
+%token <text> weekKeyword                                57784 /* "WEEK" */
+%token <text> whileKeyword                               57834 /* "WHILE" */
+%token <text> withinKeyword                              57782 /* "WITHIN" */
+%token <text> withoutKeyword                             57886 /* "WITHOUT" */
+%token <text> workKeyword                                57839 /* "WORK" */
+%token <text> wrapperKeyword                             57863 /* "WRAPPER" */
+%token <text> x509Keyword                                57785 /* "X509" */
+%token <text> xaKeyword                                  57854 /* "XA" */
+%token <text> xmlKeyword                                 57913 /* "XML" */
+%token <text> yearKeyword                                57786 /* "YEAR" */
+%token <text> zoneKeyword                                58009 /* "ZONE" */
+
+// Nonreserved: NotKeywordToken identifier permission
+%token <text> adddateKeyword                             58010 /* "ADDDATE" */
+%token <text> bitAndKeyword                              58011 /* "BIT_AND" */
+%token <text> bitOrKeyword                               58012 /* "BIT_OR" */
+%token <text> bitXorKeyword                              58013 /* "BIT_XOR" */
+%token <text> castKeyword                                58014 /* "CAST" */
+%token <text> copyKeyword                                58015 /* "COPY" */
+%token <text> countKeyword                               58016 /* "COUNT" */
+%token <text> curtimeKeyword                             58017 /* "CURTIME" */
+%token <text> dateAddKeyword                             58018 /* "DATE_ADD" */
+%token <text> dateSubKeyword                             58019 /* "DATE_SUB" */
+%token <text> extractKeyword                             58020 /* "EXTRACT" */
+%token <text> getFormatKeyword                           58021 /* "GET_FORMAT" */
+%token <text> groupConcatKeyword                         58022 /* "GROUP_CONCAT" */
+%token <text> inplaceKeyword                             58024 /* "INPLACE" */
+%token <text> instantKeyword                             58025 /* "INSTANT" */
+%token <text> internalKeyword                            58026 /* "INTERNAL" */
+%token <text> maxExecutionTimeKeyword                    58029 /* "MAX_EXECUTION_TIME" */
+%token <text> maxKeyword                                 58028 /* "MAX" */
+%token <text> minKeyword                                 58027 /* "MIN" */
+%token <text> nextRowIdKeyword                           58023 /* "NEXT_ROW_ID" */
+%token <text> nowKeyword                                 58030 /* "NOW" */
+%token <text> positionKeyword                            58031 /* "POSITION" */
+%token <text> recentKeyword                              58032 /* "RECENT" */
+%token <text> stdKeyword                                 58033 /* "STD" */
+%token <text> stddevKeyword                              58034 /* "STDDEV" */
+%token <text> stddevPopKeyword                           58035 /* "STDDEV_POP" */
+%token <text> stddevSampKeyword                          58036 /* "STDDEV_SAMP" */
+%token <text> subdateKeyword                             58037 /* "SUBDATE" */
+%token <text> substringKeyword                           58039 /* "SUBSTRING" */
+%token <text> sumKeyword                                 58038 /* "SUM" */
+%token <text> timestampaddKeyword                        58040 /* "TIMESTAMPADD" */
+%token <text> timestampdiffKeyword                       58041 /* "TIMESTAMPDIFF" */
+%token <text> tokudbDefaultKeyword                       58042 /* "TOKUDB_DEFAULT" */
+%token <text> tokudbFastKeyword                          58043 /* "TOKUDB_FAST" */
+%token <text> tokudbLzmaKeyword                          58044 /* "TOKUDB_LZMA" */
+%token <text> tokudbQuicklzKeyword                       58045 /* "TOKUDB_QUICKLZ" */
+%token <text> tokudbSmallKeyword                         58047 /* "TOKUDB_SMALL" */
+%token <text> tokudbSnappyKeyword                        58046 /* "TOKUDB_SNAPPY" */
+%token <text> tokudbUncompressedKeyword                  58048 /* "TOKUDB_UNCOMPRESSED" */
+%token <text> tokudbZlibKeyword                          58049 /* "TOKUDB_ZLIB" */
+%token <text> topKeyword                                 58050 /* "TOP" */
+%token <text> trimKeyword                                58051 /* "TRIM" */
+%token <text> varPopKeyword                              58053 /* "VAR_POP" */
+%token <text> varSampKeyword                             58054 /* "VAR_SAMP" */
+%token <text> varianceKeyword                            58052 /* "VARIANCE" */
+%token <text> weightStringKeyword                        58055 /* "WEIGHT_STRING" */
+
+// Nonreserved: Contextual builtin functions
+%token <text> addDateFunction                            58056
+%token <text> bitAndFunction                             58057
+%token <text> bitOrFunction                              58058
+%token <text> bitXorFunction                             58059
+%token <text> castFunction                               58060
+%token <text> countFunction                              58061
+%token <text> currentDateFunction                        58062
+%token <text> currentTimeFunction                        58063
+%token <text> dateAddFunction                            58064
+%token <text> dateSubFunction                            58065
+%token <text> extractFunction                            58066
+%token <text> groupConcatFunction                        58067
+%token <text> jsonArrayAggregateFunction                 58068
+%token <text> maxFunction                                58069
+%token <text> minFunction                                58070
+%token <text> nowFunction                                58071
+%token <text> populationStandardDeviationFunction        58077
+%token <text> populationVarianceFunction                 58081
+%token <text> positionFunction                           58072
+%token <text> sampleStandardDeviationFunction            58078
+%token <text> sampleVarianceFunction                     58082
+%token <text> substringFunction                          58074
+%token <text> subtractDateFunction                       58073
+%token <text> sumFunction                                58075
+%token <text> sysDateFunction                            58076
+%token <text> trimFunction                               58079
+%token <text> userFunction                               58080
+
+// Virtual Tokens
+
+// Virtual: Lookahead
+%token ignoreNullsToken                           58104
+%token respectNullsToken                          58103
+
+// Virtual: Lexer Sentinel
+%token <text> hintBeginToken                             57352 /* "hintBegin is a virtual token for optimizer hint grammar" */
+%token <text> hintEndToken                               57353 /* "hintEnd is a virtual token for optimizer hint grammar" */
+%token <text> invalidToken                               57351 /* "a special token never used by parser, used by lexer to indicate error" */
+
+// Virtual: Precedence Marker
+
+// Internal tokens
+%token aboveCommaPrecedence                       58120
+%token belowCharsetPrecedence                     58112
+%token belowCommaPrecedence                       58119
+%token belowCreateTableSelectPrecedence           58110
+%token belowEqualPrecedence                       58117
+%token belowInsertValuesPrecedence                58108
+%token belowKeyPrecedence                         58113
+%token belowOnPrecedence                          58116
+%token belowSetPrecedence                         58107
+%token belowStringLiteralPrecedence               58106
+%token belowWithinPrecedence                      58121
+%token conditionlessJoinPrecedence                58114
+%token createTableSelectPrecedence                58111
+%token emptyPrecedence                            58105
+%token insertValuesPrecedence                     58109
+%token unaryMinusPrecedence                       58118
+
+// Precedence and associativity (lowest first)
 
 // Precedence and associativity
 // Lower precedence comes first; this order is semantic.
@@ -1600,7 +882,6 @@ type createTableParts struct {
 %left      keyKeyword
 %left      conditionlessJoinPrecedence
 %left      joinKeyword straightJoinKeyword innerKeyword crossKeyword leftKeyword rightKeyword fullKeyword naturalKeyword
-%left      tableReferencePrecedence
 %left      belowOnPrecedence
 %left      onKeyword usingKeyword
 %right     assignmentToken
@@ -1631,7 +912,757 @@ type createTableParts struct {
 %left      belowWithinPrecedence
 %left      withinKeyword
 
+// Semantic type: text
+%type <text> CharsetOrCharacterSet
+%type <text> CurrentTimeFunctionName
+%type <text> CurrentTimeKeyword
+%type <text> DatabaseKeyword
+%type <text> DeallocateKeyword
+%type <text> DiagnosticsConditionItemName
+%type <text> DistinctKeyword
+%type <text> ExplainFormat
+%type <text> ExplainKeyword
+%type <text> FieldAsName
+%type <text> FieldsOrColumns
+%type <text> FromOrIn
+%type <text> FunctionNameConflict
+%type <text> FunctionNameDateArith
+%type <text> FunctionNameDateArithMultiForms
+%type <text> FunctionNameDatetimePrecision
+%type <text> FunctionNameIdentifier
+%type <text> FunctionNameWithOptionalParens
+%type <text> GetFormatSelector
+%type <text> Identifier
+%type <text> InnerJoinOperator
+%type <text> IsolationLevel
+%type <text> KeyOrIndex
+%type <text> LoadIndexName
+%type <text> LockType
+%type <text> LogAnd
+%type <text> LogOr
+%type <text> NotKeywordToken
+%type <text> OptAs
+%type <text> OptColumnKeyword
+%type <text> OptDefault
+%type <text> OptExistingWindowName
+%type <text> OptFieldAsName
+%type <text> OptIntegerKeyword
+%type <text> OptInto
+%type <text> OptIsJSONType
+%type <text> OptIsJSONUniqueKeys
+%type <text> OptLinear
+%type <text> OptLoadXMLPriority
+%type <text> OptOuter
+%type <text> OptPrimary
+%type <text> OptTable
+%type <text> RegexpKeyword
+%type <text> ReplicaThread
+%type <text> ReplicationBooleanOptionName
+%type <text> ReplicationIDListOptionName
+%type <text> ReplicationLogFileOptionName
+%type <text> ReplicationMariaBooleanDefaultOptionName
+%type <text> ReplicationMariaBooleanOptionName
+%type <text> ReplicationNumericDefaultOptionName
+%type <text> ReplicationNumericOptionName
+%type <text> ReplicationStrictBinaryOptionName
+%type <text> ReplicationStringDefaultOptionName
+%type <text> ReplicationStringOptionName
+%type <text> ReplicationTLSCipherSuitesOptionName
+%type <text> ServerOptionName
+%type <text> ShowIndexKeyword
+%type <text> SpatialFunctionName
+%type <text> TableKeyword
+%type <text> TimeUnit
+%type <text> TimestampUnit
+%type <text> UnreservedKeyword
+%type <text> ValuesKeyword
+%type <text> Varchar
+%type <text> WindowFuncAliasName
+%type <text> WindowName
+
+// Semantic type: expression
+%type <expr> AggregateExpr
+%type <expr> BitExpr
+%type <expr> BooleanPrimaryExpr
+%type <expr> ColumnRef
+%type <expr> CurrentTimeFunction
+%type <expr> DefaultValueExpr
+%type <expr> DiagnosticsConditionNumber
+%type <expr> Expr
+%type <expr> ExprOrDefault
+%type <expr> FunctionCallGeneric
+%type <expr> FunctionCallKeyword
+%type <expr> FunctionCallNonKeyword
+%type <expr> Literal
+%type <expr> MaxValueOrExpression
+%type <expr> OptExpr
+%type <expr> PredicateExpr
+%type <expr> ReplicationAssignGTIDValue
+%type <expr> ReplicationBinaryValue
+%type <expr> ReplicationBoolOrDefaultValue
+%type <expr> ReplicationBoolValue
+%type <expr> ReplicationHexNumber
+%type <expr> ReplicationNumber
+%type <expr> ReplicationNumberOrDefaultValue
+%type <expr> ReplicationPrimaryKeyCheckValue
+%type <expr> ReplicationPrivilegeValue
+%type <expr> ReplicationStrictBinaryValue
+%type <expr> ReplicationStringOrDefaultValue
+%type <expr> ReplicationStringOrNullValue
+%type <expr> ReplicationUnsignedNumber
+%type <expr> ReplicationUnsignedOrDefaultValue
+%type <expr> ReplicationUnsignedValue
+%type <expr> ReplicationUseGTIDValue
+%type <expr> SequenceBoundValue
+%type <expr> SequenceSignedInt
+%type <expr> SequenceStartValue
+%type <expr> SetExpr
+%type <expr> SignedLiteral
+%type <expr> SimpleExpr
+%type <expr> SubSelect
+%type <expr> SystemVariable
+%type <expr> UserVariable
+%type <expr> Variable
+%type <expr> WeightStringParam
+
+// Semantic type: expressions
+%type <exprList> ExprList
+%type <exprList> MaxValueOrExpressionList
+%type <exprList> OptExprList
+
+// Semantic type: selectItems
+%type <selectItemList> FieldList
+
+// Semantic type: statements
+%type <stmtList> Start
+%type <stmtList> StatementList
+
+// Semantic type: statement
+%type <stmt> AlterDatabaseStmt
+%type <stmt> AlterEventStmt
+%type <stmt> AlterFunctionStmt
+%type <stmt> AlterLogfileGroupStmt
+%type <stmt> AlterProcedureStmt
+%type <stmt> AlterResourceGroupStmt
+%type <stmt> AlterServerStmt
+%type <stmt> AlterTableStmt
+%type <stmt> AlterTablespaceStmt
+%type <stmt> AlterUserStmt
+%type <stmt> AlterViewStmt
+%type <stmt> AnalyzeTableStmt
+%type <stmt> BackupStmt
+%type <stmt> BeginTransactionStmt
+%type <stmt> BinlogStmt
+%type <stmt> CacheIndexStmt
+%type <stmt> CallStmt
+%type <stmt> ChangeMasterStmt
+%type <stmt> CheckTableStmt
+%type <stmt> ChecksumTableStmt
+%type <stmt> CloneStmt
+%type <stmt> CommitStmt
+%type <stmt> CreateDatabaseStmt
+%type <stmt> CreateEventStmt
+%type <stmt> CreateFunctionStmt
+%type <stmt> CreateIndexStmt
+%type <stmt> CreateLogfileGroupStmt
+%type <stmt> CreateProcedureStmt
+%type <stmt> CreateResourceGroupStmt
+%type <stmt> CreateRoleStmt
+%type <stmt> CreateSequenceStmt
+%type <stmt> CreateServerStmt
+%type <stmt> CreateTableStmt
+%type <stmt> CreateTablespaceStmt
+%type <stmt> CreateTriggerStmt
+%type <stmt> CreateUserStmt
+%type <stmt> CreateViewStmt
+%type <stmt> DeallocateStmt
+%type <stmt> DeleteStmt
+%type <stmt> DoStmt
+%type <stmt> DropDatabaseStmt
+%type <stmt> DropEventStmt
+%type <stmt> DropFunctionStmt
+%type <stmt> DropIndexStmt
+%type <stmt> DropLogfileGroupStmt
+%type <stmt> DropProcedureStmt
+%type <stmt> DropResourceGroupStmt
+%type <stmt> DropRoleStmt
+%type <stmt> DropSequenceStmt
+%type <stmt> DropServerStmt
+%type <stmt> DropTableStmt
+%type <stmt> DropTablespaceStmt
+%type <stmt> DropTriggerStmt
+%type <stmt> DropUserStmt
+%type <stmt> DropViewStmt
+%type <stmt> EmptyStmt
+%type <stmt> ExecuteStmt
+%type <stmt> ExplainStmt
+%type <stmt> ExplainTarget
+%type <stmt> ExplainTargetNoInto
+%type <stmt> ExplainableStmt
+%type <stmt> FlushStmt
+%type <stmt> GetDiagnosticsStmt
+%type <stmt> GrantRoleStmt
+%type <stmt> GrantStmt
+%type <stmt> HandlerStmt
+%type <stmt> ImportTableStmt
+%type <stmt> InsertStmt
+%type <stmt> InstallComponentStmt
+%type <stmt> InstallPluginStmt
+%type <stmt> KillStmt
+%type <stmt> LoadDataStmt
+%type <stmt> LoadIndexStmt
+%type <stmt> LoadXMLStmt
+%type <stmt> LockTablesStmt
+%type <stmt> OptSpStmt
+%type <stmt> OptimizeTableStmt
+%type <stmt> ParenthesizedQueryStmt
+%type <stmt> PrepareStmt
+%type <stmt> ProcedureAnalyseStmt
+%type <stmt> PurgeStmt
+%type <stmt> ReleaseSavepointStmt
+%type <stmt> RenameTableStmt
+%type <stmt> RenameUserStmt
+%type <stmt> RepairTableStmt
+%type <stmt> ReplaceStmt
+%type <stmt> ReplicaControlStmt
+%type <stmt> ResetStmt
+%type <stmt> ReturnStmt
+%type <stmt> RevokeRoleStmt
+%type <stmt> RevokeStmt
+%type <stmt> RollbackStmt
+%type <stmt> SavepointStmt
+%type <stmt> SelectStmt
+%type <stmt> SetDefaultRoleStmt
+%type <stmt> SetOpStmt
+%type <stmt> SetOpStmtWithSeparateTail
+%type <stmt> SetOpStmtWithoutSeparateTail
+%type <stmt> SetRoleStmt
+%type <stmt> SetStatementStmt
+%type <stmt> SetStmt
+%type <stmt> ShowStmt
+%type <stmt> ShutdownStmt
+%type <stmt> SpBeginStmt
+%type <stmt> SpCaseStmt
+%type <stmt> SpCloseStmt
+%type <stmt> SpDeclareStmt
+%type <stmt> SpFetchStmt
+%type <stmt> SpForBody
+%type <stmt> SpForStmt
+%type <stmt> SpIfStmt
+%type <stmt> SpIterateStmt
+%type <stmt> SpLeaveStmt
+%type <stmt> SpLoopStmt
+%type <stmt> SpOpenStmt
+%type <stmt> SpRepeatStmt
+%type <stmt> SpResignalStmt
+%type <stmt> SpSignalStmt
+%type <stmt> SpStartTransactionStmt
+%type <stmt> SpStmt
+%type <stmt> SpWhileStmt
+%type <stmt> Statement
+%type <stmt> TableStmt
+%type <stmt> TopLevelForStmt
+%type <stmt> TruncateTableStmt
+%type <stmt> UninstallComponentStmt
+%type <stmt> UninstallPluginStmt
+%type <stmt> UnlockTablesStmt
+%type <stmt> UpdateStmt
+%type <stmt> UseStmt
+%type <stmt> ValuesSetOpStmt
+%type <stmt> ValuesStmt
+%type <stmt> ViewSelect
+%type <stmt> WithDeleteStmt
+%type <stmt> WithSelectStmt
+%type <stmt> WithUpdateStmt
+%type <stmt> XAStmt
+
+// Semantic type: value
+
+// Nonterminal types
+%type <value> AdminPartition
+%type <value> AlterAlgorithm
+%type <node> AlterEventClause
+%type <node> AlterTableSpec
+%type <value> AlterTableSpecList
+%type <value> AnalyzeColumnList
+%type <value> AnalyzeIndexList
+%type <value> AnyOrAll
+%type <node> Assignment
+%type <value> AssignmentList
+%type <value> AuthString
+%type <value> BetweenOrNotOp
+%type <value> BinaryOrMaster
+%type <value> BitValueType
+%type <node> BlobType
+%type <value> BooleanType
+%type <value> ByItem
+%type <value> ByItemList
+%type <node> CTEBody
+%type <node> CacheIndexName
+%type <node> CacheIndexTable
+%type <value> CacheIndexTableList
+%type <node> CastDatetimeType
+%type <value> CastTimeZone
+%type <node> CastType
+%type <text> CharsetName
+%type <value> ClearPasswordExpireOptions
+%type <value> CollationName
+%type <node> ColumnDef
+%type <value> ColumnDefList
+%type <value> ColumnList
+%type <value> ColumnName
+%type <value> ColumnNameList
+%type <value> ColumnNameOrUserVariable
+%type <value> ColumnNameOrUserVariableList
+%type <node> ColumnOption
+%type <value> ColumnOptionList
+%type <node> ColumnSetValue
+%type <node> CommonTableExpr
+%type <value> CommonTableExprList
+%type <value> CompareOp
+%type <node> ComponentSetValue
+%type <value> ComponentSetValueList
+%type <value> ConnectionOption
+%type <value> ConnectionOptionList
+%type <node> Constraint
+%type <node> ConstraintElem
+%type <value> CreateTableBody
+%type <value> CreateTableDefinition
+%type <value> CreateTableOptionList
+%type <value> CreateTableTail
+%type <value> DBName
+%type <value> DatabaseOption
+%type <value> DatabaseOptionList
+%type <node> DateAndTimeType
+%type <node> DiagnosticsConditionItem
+%type <value> DiagnosticsConditionItemList
+%type <node> DiagnosticsInfo
+%type <node> DiagnosticsStatementItem
+%type <value> DiagnosticsStatementItemList
+%type <node> DiagnosticsTarget
+%type <node> EscapedTableRef
+%type <value> EventSchedule
+%type <value> ExecuteUsingList
+%type <value> Field
+%type <value> FieldItem
+%type <value> FieldItemList
+%type <value> FieldLen
+%type <value> FixedPointType
+%type <value> FloatingPointType
+%type <node> FlushOption
+%type <value> FuncDatetimePrecList
+%type <value> FuncParam
+%type <value> FuncParamList
+%type <value> FuncParams
+%type <node> GroupByClause
+%type <value> HandlerDirection
+%type <value> HandlerRKeyFunction
+%type <value> HandlerRKeyMode
+%type <value> HashString
+%type <value> HexInteger
+%type <value> InOrNotOp
+%type <node> IndexColName
+%type <value> IndexColNameList
+%type <value> IndexHint
+%type <value> IndexHintList
+%type <value> IndexHintType
+%type <node> IndexKeyPart
+%type <value> IndexKeyPartList
+%type <node> IndexOption
+%type <value> IndexType
+%type <node> InsertValues
+%type <value> IntegerType
+%type <value> IsOrNotOp
+%type <node> JSONTableBehavior
+%type <node> JSONTableColumn
+%type <value> JSONTableColumnList
+%type <node> JSONTableExpr
+%type <node> JSONTableNestedPath
+%type <node> JSONTableOnEmpty
+%type <node> JSONTableOnError
+%type <value> JSONTablePath
+%type <node> JoinTable
+%type <value> JoinType
+%type <value> LengthNum
+%type <value> LikeOrNotOp
+%type <node> LikeTableWithOrWithoutParen
+%type <node> LimitOption
+%type <node> LoadDataSetItem
+%type <value> LoadDataSetList
+%type <value> LoadIndexNameList
+%type <node> LoadIndexTable
+%type <value> LoadIndexTableList
+%type <value> LockClause
+%type <node> LogfileGroupOption
+%type <value> NUM
+%type <node> NumLiteral
+%type <node> NumericType
+%type <value> NumericTypeOption
+%type <value> OptAggregateQuantifier
+%type <node> OptAlterEventClauses
+%type <value> OptAlterTableOptionList
+%type <node> OptAnalyzePersistent
+%type <value> OptAuthOption
+%type <value> OptBinaryModifier
+%type <value> OptBuckets
+%type <value> OptCacheIndexList
+%type <value> OptCastPrecision
+%type <value> OptChannel
+%type <value> OptCharacterTypeModifiers
+%type <value> OptCloneSSL
+%type <value> OptCollationClause
+%type <value> OptColumnNameList
+%type <value> OptColumnNameOrUserVariableList
+%type <value> OptColumnOptionList
+%type <node> OptColumnPosition
+%type <value> OptColumnSetValueList
+%type <value> OptConnectionOptions
+%type <text> OptConstraintKeyword
+%type <value> OptCreateIndexType
+%type <value> OptCreateTableSelect
+%type <value> OptDatabaseOptionList
+%type <value> OptDefinerClause
+%type <value> OptDiagnosticsArea
+%type <value> OptDuplicate
+%type <node> OptElse
+%type <value> OptEmptyParens
+%type <value> OptEq
+%type <value> OptEventComment
+%type <node> OptEventDo
+%type <node> OptEventEnds
+%type <value> OptEventOnCompletion
+%type <node> OptEventStarts
+%type <value> OptEventStatus
+%type <value> OptExchangePartitionValidation
+%type <value> OptExecuteUsing
+%type <value> OptFieldLen
+%type <value> OptFields
+%type <text> OptFileCharsetClause
+%type <value> OptForce
+%type <value> OptFromFirstLast
+%type <value> OptFull
+%type <node> OptFuncDatetimePrec
+%type <value> OptFuncDatetimePrecList
+%type <value> OptGeneratedColumnStorage
+%type <node> OptGroupByClause
+%type <value> OptGroupByWith
+%type <node> OptGroupConcatSeparator
+%type <text> OptHandlerAlias
+%type <node> OptHandlerLimit
+%type <node> OptHandlerWhere
+%type <node> OptHavingClause
+%type <value> OptIfExists
+%type <value> OptIfNotExists
+%type <value> OptIgnore
+%type <value> OptIgnoreLines
+%type <value> OptIndexHintList
+%type <value> OptIndexHintScope
+%type <text> OptIndexName
+%type <value> OptIndexNameList
+%type <node> OptIndexOptions
+%type <value> OptIndexType
+%type <value> OptInsertRowAlias
+%type <value> OptInsertRowAliasColumns
+%type <value> OptJSONTableBehaviors
+%type <value> OptKillTarget
+%type <value> OptLastValueSuffix
+%type <node> OptLeadLagDefault
+%type <value> OptLeadLagOffsetAndDefault
+%type <node> OptLikeEscape
+%type <node> OptLimitClause
+%type <value> OptLines
+%type <value> OptLinesTerminated
+%type <value> OptLoadDataSetSpec
+%type <value> OptLoadIndexIgnoreLeaves
+%type <node> OptLoadXMLIgnoreLines
+%type <value> OptLoadXMLRowTag
+%type <value> OptLocal
+%type <value> OptLockedTableList
+%type <value> OptLogfileGroupOptionList
+%type <value> OptMatchAgainst
+%type <value> OptNoWriteToBinLogAlias
+%type <value> OptNullTreatment
+%type <value> OptNumericPrecision
+%type <value> OptNumericTypeOptionList
+%type <value> OptObjectType
+%type <node> OptOnDelete
+%type <value> OptOnDuplicateKeyUpdateClause
+%type <node> OptOnUpdate
+%type <value> OptOrReplace
+%type <node> OptOrderByClause
+%type <node> OptOverClause
+%type <value> OptParenthesizedColumnList
+%type <value> OptParenthesizedColumnNameOrUserVariableList
+%type <value> OptPartDefOptions
+%type <value> OptPartDefValues
+%type <node> OptPartition
+%type <value> OptPartitionDefinitionList
+%type <value> OptPartitionKeyword
+%type <value> OptPartitionNameList
+%type <value> OptPartitionNum
+%type <value> OptPasswordOrLockOptionList
+%type <value> OptPriority
+%type <node> OptQueryLimitClause
+%type <value> OptQuick
+%type <node> OptReferentialActions
+%type <value> OptReplicaChannel
+%type <value> OptReplicaConnectionName
+%type <value> OptReplicaConnectionOptions
+%type <value> OptReplicaDefaultAuth
+%type <value> OptReplicaPassword
+%type <value> OptReplicaPluginDir
+%type <value> OptReplicaStartTail
+%type <value> OptReplicaThread
+%type <value> OptReplicaUntil
+%type <value> OptReplicationIDList
+%type <value> OptRequireClause
+%type <value> OptResetAll
+%type <value> OptResourceGroupState
+%type <value> OptRestrictOrCascade
+%type <value> OptReturningClause
+%type <value> OptRoutineCharacteristics
+%type <node> OptSelectInto
+%type <value> OptSelectLock
+%type <value> OptSelectLockWait
+%type <value> OptSelectOptions
+%type <value> OptSelectOptionsNoCache
+%type <value> OptSequenceOptionList
+%type <value> OptServerOptionList
+%type <value> OptSetOpQuantifier
+%type <value> OptSetQuantifierDefaultAll
+%type <value> OptSetQuantifierDefaultDistinct
+%type <text> OptShowDatabaseName
+%type <node> OptShowLikeOrWhere
+%type <value> OptShowProfileArgs
+%type <value> OptShowProfileTypeList
+%type <value> OptShowScope
+%type <value> OptSortDirection
+%type <value> OptSpAtomic
+%type <value> OptSpCaseElse
+%type <value> OptSpConditionValue
+%type <node> OptSpDeclareDefault
+%type <value> OptSpElse
+%type <value> OptSpElseIfClauseList
+%type <text> OptSpLabelPrefix
+%type <text> OptSpLabelSuffix
+%type <value> OptSpSignalInfoItemList
+%type <value> OptSpStmtList
+%type <value> OptStarting
+%type <node> OptSubPartition
+%type <value> OptSubPartitionNum
+%type <node> OptTableAsName
+%type <value> OptTableMaintenanceOptionList
+%type <value> OptTableNameList
+%type <value> OptTableOptimizerHints
+%type <value> OptTablePersistence
+%type <value> OptTablespaceOptionList
+%type <value> OptThreadPriority
+%type <value> OptTransactionChain
+%type <transactionOptions> OptTransactionChainRelease
+%type <value> OptTransactionRelease
+%type <triggerOrderParts> OptTriggerOrder
+%type <value> OptTriggerUpdateColumns
+%type <text> OptTypeCharsetClause
+%type <value> OptUndo
+%type <value> OptUnique
+%type <value> OptUsingRoles
+%type <value> OptVCPUList
+%type <value> OptVariableAssignmentList
+%type <value> OptViewAlgorithm
+%type <value> OptViewCheckOption
+%type <value> OptViewFieldList
+%type <value> OptViewSQLSecurity
+%type <node> OptWeightStringAs
+%type <node> OptWeightStringLevel
+%type <value> OptWeightStringLevelFlags
+%type <node> OptWhereClause
+%type <value> OptWindowClause
+%type <node> OptWindowFrameClause
+%type <node> OptWindowFrameExclusion
+%type <node> OptWindowOrderByClause
+%type <node> OptWindowPartitionClause
+%type <value> OptWithCycle
+%type <value> OptWithGrantOption
+%type <value> OptWithReadLock
+%type <value> OptXACommitExtra
+%type <value> OptXAEndExtra
+%type <value> OptXAStartExtra
+%type <value> OptYearLen
+%type <node> OrderByClause
+%type <node> OverClause
+%type <queryTailParts> ParenQueryTail
+%type <node> PartDefOption
+%type <value> PartDefOptionList
+%type <node> PartitionByClause
+%type <node> PartitionDefinition
+%type <value> PartitionDefinitionList
+%type <value> PartitionNameList
+%type <value> PasswordExpire
+%type <value> PasswordOrLockOption
+%type <value> PasswordOrLockOptionList
+%type <value> PasswordValue
+%type <value> Precision
+%type <value> PrepareSQL
+%type <node> PrivElem
+%type <value> PrivElemList
+%type <node> PrivLevel
+%type <value> PrivType
+%type <node> ProcedureAnalyseClause
+%type <node> ReferDef
+%type <value> ReferentialAction
+%type <value> RegexpOrNotOp
+%type <node> RenameUserPair
+%type <value> RenameUserPairList
+%type <value> ReplicaChannel
+%type <value> ReplicaConnectionOptions
+%type <value> ReplicaStartSuffix
+%type <value> ReplicaStopSuffix
+%type <value> ReplicaThreadList
+%type <value> ReplicaUntil
+%type <value> ReplicaUntilFileOptionList
+%type <node> ReplicationFileOption
+%type <value> ReplicationIDList
+%type <value> ReplicationLiteralMode
+%type <node> ReplicationOption
+%type <value> ReplicationOptionList
+%type <value> RequireList
+%type <value> RequireListElement
+%type <node> ResetOption
+%type <value> ResetOptionList
+%type <value> ResetPersistName
+%type <text> ResourceGroupType
+%type <node> ResourceGroupVCPU
+%type <value> RoleNameString
+%type <value> RoleSpec
+%type <value> RoleSpecList
+%type <value> Rolename
+%type <value> RolenameList
+%type <value> RoutineCharacteristic
+%type <node> RoutineName
+%type <value> RowFormat
+%type <value> RowValue
+%type <value> RowValueContents
+%type <value> RowValueElementList
+%type <node> SelectIntoClause
+%type <node> SelectIntoOutfileOptions
+%type <value> SelectLockClause
+%type <value> SelectOption
+%type <node> SelectStmtBasic
+%type <value> SelectStmtFieldList
+%type <node> SelectStmtFromDualTable
+%type <node> SelectStmtFromTable
+%type <value> SelectStmtOptions
+%type <node> SelectStmtWithoutFrom
+%type <node> SequenceOption
+%type <node> ServerOption
+%type <value> ServerOptionList
+%type <value> SetAssignmentEq
+%type <value> SetCharsetName
+%type <node> SetDefaultRoleOption
+%type <value> SetOp
+%type <value> SetOpClause
+%type <value> SetOpClauseList
+%type <node> SetOpLimit
+%type <value> SetQuantifier
+%type <node> SetRoleOption
+%type <value> ShowProfileType
+%type <value> ShowProfileTypeList
+%type <node> ShowTableTarget
+%type <node> ShowTargetFilterable
+%type <value> SpConditionValue
+%type <value> SpConditionValueList
+%type <value> SpHandlerAction
+%type <text> SpLabelName
+%type <node> SpLocalName
+%type <value> SpLocalNameList
+%type <node> SpName
+%type <value> SpNameList
+%type <node> SpRowField
+%type <value> SpRowFieldList
+%type <value> SpRowType
+%type <value> SpSignalInfoItem
+%type <value> SpSignalInfoItemList
+%type <value> SpStmtList
+%type <text> SpVarName
+%type <value> SpVarNameList
+%type <node> SpWhenClause
+%type <value> SpWhenClauseList
+%type <node> SpatialType
+%type <node> StatementAssignment
+%type <value> StatementAssignmentList
+%type <value> StatsPersistentVal
+%type <value> StringList
+%type <value> StringLiteral
+%type <value> StringName
+%type <node> StringType
+%type <value> Symbol
+%type <node> TableAsName
+%type <node> TableElement
+%type <value> TableElementList
+%type <node> TableFactor
+%type <node> TableLock
+%type <node> TableLockList
+%type <value> TableMaintenanceOption
+%type <node> TableName
+%type <value> TableNameList
+%type <node> TableOptimizerHint
+%type <value> TableOptimizerHintList
+%type <node> TableOption
+%type <value> TableOptionList
+%type <node> TableRef
+%type <node> TableRefs
+%type <node> TableRefsClause
+%type <node> TableToTable
+%type <value> TableToTableList
+%type <node> TablespaceOption
+%type <node> TextType
+%type <value> TransactionCharacteristic
+%type <value> TransactionCharacteristicList
+%type <value> TriggerEvent
+%type <value> TriggerTime
+%type <value> TrimDirection
+%type <node> Type
+%type <node> UDFReturnType
+%type <value> UnsignedInteger
+%type <value> UserSpec
+%type <value> UserSpecList
+%type <value> Username
+%type <value> UsernameList
+%type <value> VCPUList
+%type <value> ValuesList
+%type <node> ValuesRow
+%type <value> ValuesRowList
+%type <node> ValuesSetOpGroup
+%type <value> ValuesSetOpList
+%type <node> ValuesSetOpOperand
+%type <value> ValuesStmtKeyword
+%type <node> VariableAssignment
+%type <node> ViewName
+%type <value> WeightStringLength
+%type <weightStringLevel> WeightStringLevelItem
+%type <value> WeightStringLevelList
+%type <node> WhenClause
+%type <value> WhenClauseList
+%type <node> WhereClause
+%type <node> WindowDefinition
+%type <value> WindowDefinitionList
+%type <frameExtent> WindowFrameBetween
+%type <node> WindowFrameBound
+%type <frameExtent> WindowFrameExtent
+%type <node> WindowFrameStart
+%type <value> WindowFrameUnits
+%type <node> WindowFuncCall
+%type <node> WindowNameOrSpec
+%type <node> WindowSpec
+%type <node> WindowSpecDetails
+%type <node> WithClause
+%type <node> WithinGroupOrderBy
+%type <value> XAIdent
+
+
 %%
+
+// Top-Level Entry
 
 // Grammar entry points
 Start:
@@ -1676,7 +1707,7 @@ Statement:
 	| AlterViewStmt
 	| CreateFunctionStmt
 	| ReplaceStmt
-	| SetOprStmt
+	| SetOpStmt
 	| CreateProcedureStmt
 	| CreateTriggerStmt
 	| CreateEventStmt
@@ -1706,7 +1737,7 @@ Statement:
 	| ExecuteStmt
 	| PrepareStmt
 	| ValuesStmt
-	| ValuesSetOprStmt
+	| ValuesSetOpStmt
 	| TableStmt
 	| WithSelectStmt
 	| WithUpdateStmt
@@ -1766,101 +1797,1528 @@ Statement:
 	| EmptyStmt
 	;
 
-// Data manipulation statements
-InsertStmt:
-	insertKeyword TableOptimizerHintsOpt PriorityOpt IgnoreOpt IntoOpt TableName PartitionNameListOpt InsertValues OnDuplicateKeyUpdateClauseOpt ReturningClauseOpt
+EmptyStmt:
+	/* EMPTY */
+
 		{
-		stmt := $8.(*ast.InsertStmt)
-		stmt.Priority = $3.(mysql.PriorityEnum)
-		stmt.IgnoreErr = $4.(bool)
-		tn := $6.(*ast.TableName)
-		tn.PartitionNames = $7.([]lex.Ident)
-		tn.SetSpan(loc.Cover(tn.Span(), yyS[yypt-3].span))
-		stmt.Table = tn
-		if $9 != nil {
-			stmt.OnDuplicate = $9.([]*ast.Assignment)
+		$$ = nil
 		}
-		if $10 != nil {
-			stmt.Returning = $10.(*ast.FieldList)
+	;
+
+// Query / SELECT / SetOps / CTE / Window
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+JSONTableExpr:
+	jsonTableKeyword '(' Expr ',' stringLiteralToken columnsKeyword '(' JSONTableColumnList ')' ')'
+		{
+		table := &ast.JSONTable{Expr: $3, Path: $5, Columns: $8.([]*ast.JSONTableColumn)}
+		table.SetSpan(yyVAL.span)
+		$$ = table
 		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+JSONTableColumnList:
+	JSONTableColumn
+		{
+		$$ = []*ast.JSONTableColumn{$1.(*ast.JSONTableColumn)}
+		}
+	| JSONTableColumnList ',' JSONTableColumn
+		{
+		$$ = append($1.([]*ast.JSONTableColumn), $3.(*ast.JSONTableColumn))
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+/* https://mariadb.com/docs/server/reference/sql-functions/special-functions/json-functions/json_table */
+JSONTableColumn:
+	Identifier forKeyword ordinalityKeyword
+		{
+		column := &ast.JSONTableColumn{Name: syntaxIdent(yylex, $1, yyS[yypt-2].span), Kind: ast.JSONTableColumnOrdinality}
+		column.SetSpan(yyVAL.span)
+		$$ = column
+		}
+	| Identifier Type JSONTablePath OptJSONTableBehaviors
+		{
+		$$ = buildJSONTableValueColumn(syntaxIdent(yylex, $1, yyS[yypt-3].span), ast.JSONTableColumnPath, $2.(*ast.TypeName), $3.(string), $4.([]*ast.JSONTableBehavior), yyVAL.span)
+		}
+	| Identifier Type existsKeyword JSONTablePath OptJSONTableBehaviors
+		{
+		$$ = buildJSONTableValueColumn(syntaxIdent(yylex, $1, yyS[yypt-4].span), ast.JSONTableColumnExists, $2.(*ast.TypeName), $4.(string), $5.([]*ast.JSONTableBehavior), yyVAL.span)
+		}
+	| nestedKeyword JSONTableNestedPath columnsKeyword '(' JSONTableColumnList ')'
+		{
+		$$ = $2.(*ast.JSONTableColumn)
+		$$.(*ast.JSONTableColumn).Columns = $5.([]*ast.JSONTableColumn)
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+JSONTablePath:
+	pathKeyword stringLiteralToken
+		{
+		$$ = $2
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+JSONTableNestedPath:
+	JSONTablePath
+		{
+		$$ = &ast.JSONTableColumn{Name: lex.Ident{Span: loc.InvalidSpan()}, Kind: ast.JSONTableColumnNested, Path: $1.(string), PathKeyword: true}
+		}
+	| stringLiteralToken
+		{
+		$$ = &ast.JSONTableColumn{Name: lex.Ident{Span: loc.InvalidSpan()}, Kind: ast.JSONTableColumnNested, Path: $1}
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+OptJSONTableBehaviors:
+	/* EMPTY */
+
+		{
+		$$ = []*ast.JSONTableBehavior(nil)
+		}
+	| JSONTableOnEmpty
+		{
+		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior)}
+		}
+	| JSONTableOnError
+		{
+		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior)}
+		}
+	| JSONTableOnEmpty JSONTableOnError
+		{
+		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior), $2.(*ast.JSONTableBehavior)}
+		}
+	| JSONTableOnError JSONTableOnEmpty
+		{
+		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior), $2.(*ast.JSONTableBehavior)}
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+JSONTableOnEmpty:
+	JSONTableBehavior onKeyword emptyKeyword
+		{
+		$$ = $1.(*ast.JSONTableBehavior)
+		$$.(*ast.JSONTableBehavior).On = ast.JSONTableBehaviorOnEmpty
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+JSONTableOnError:
+	JSONTableBehavior onKeyword errorKeyword
+		{
+		$$ = $1.(*ast.JSONTableBehavior)
+		$$.(*ast.JSONTableBehavior).On = ast.JSONTableBehaviorOnError
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+/* https://mariadb.com/docs/server/reference/sql-functions/special-functions/json-functions/json_table */
+JSONTableBehavior:
+	nullKeyword
+		{
+
+		behavior := &ast.JSONTableBehavior{}
+		behavior.Kind = ast.JSONTableBehaviorNull
+		$$ = behavior
+		}
+	| errorKeyword
+		{
+
+		behavior := &ast.JSONTableBehavior{}
+		behavior.Kind = ast.JSONTableBehaviorError
+		$$ = behavior
+		}
+	| defaultKeyword SignedLiteral
+		{
+		$$ = &ast.JSONTableBehavior{Kind: ast.JSONTableBehaviorDefault, Value: $2}
+		}
+	;
+
+ViewSelect:
+	SelectStmt
+	| SetOpStmt
+	| WithSelectStmt
+	| ParenthesizedQueryStmt
+	;
+
+// Queries
+SelectStmt:
+	SelectStmtWithoutFrom OptOrderByClause OptQueryLimitClause OptSelectLock OptSelectInto
+		{ if !finishSelectNoFromTail(yylex, $1, $4, $2, $3, $5, yyS[yypt-3].offset, yyS[yypt-2].offset, yyS[yypt-1].offset, yyS[yypt].offset, yyVAL.span, &$$) { return 1 } }
+	| SelectStmtWithoutFrom OptOrderByClause OptQueryLimitClause SelectIntoClause OptSelectLock
+		{ if !finishSelectNoFromIntoTail(yylex, $1, $4, $5, $2, $3, yyS[yypt-3].offset, yyS[yypt-2].offset, yyS[yypt-1].offset, yyS[yypt].offset, yyVAL.span, &$$) { return 1 } }
+	| SelectStmtFromDualTable OptOrderByClause OptQueryLimitClause OptSelectLock OptSelectInto
+		{ if !finishSelectDualTail(yylex, $1, $2, $3, $4, $5, yyVAL.span, &$$) { return 1 } }
+	| SelectStmtFromDualTable OptOrderByClause OptQueryLimitClause SelectIntoClause OptSelectLock
+		{ if !finishSelectDualIntoTail(yylex, $1, $2, $3, $4, $5, yyVAL.span, &$$) { return 1 } }
+	| SelectStmtFromTable OptOrderByClause OptQueryLimitClause OptSelectLock OptSelectInto
+		{ if !finishSelectTableTail(yylex, $1, $4, $2, $3, $5, yyVAL.span, &$$) { return 1 } }
+	| SelectStmtFromTable OptOrderByClause OptQueryLimitClause SelectIntoClause OptSelectLock
+		{ if !finishSelectTableIntoTail(yylex, $1, $4, $5, $2, $3, yyVAL.span, &$$) { return 1 } }
+	;
+
+SelectStmtWithoutFrom:
+	SelectStmtBasic OptWhereClause OptGroupByClause OptHavingClause OptWindowClause
+		{
+		$$ = buildSelectCore($1.(*ast.SelectStmt), $2, $3, $4, $5, yyVAL.span)
+		}
+	;
+
+ProcedureAnalyseClause:
+	procedureKeyword analyseKeyword '(' OptExprList ')'
+		{
+		$$ = buildProcedureAnalyse($4, yyVAL.span)
+		}
+	;
+
+FromDual:
+	fromKeyword dualKeyword
+	;
+
+WithClause:
+	withKeyword CommonTableExprList
+		{
+		$$ = buildWithClause($2.([]ast.CTENode), false, nil, yyVAL.span)
+		}
+	| withKeyword recursiveKeyword CommonTableExprList OptWithCycle
+		{
+		$$ = buildWithClause($3.([]ast.CTENode), true, $4.([]lex.Ident), yyVAL.span)
+		}
+	;
+
+OptWithCycle:
+	/* EMPTY */
+		{
+
+		$$ = []lex.Ident{}
+		}
+	| cycleKeyword ColumnList restrictKeyword
+		{
+		$$ = $2.([]lex.Ident)
+		}
+	;
+
+CommonTableExprList:
+	CommonTableExpr
+		{
+		$$ = []ast.CTENode{$1.(ast.CTENode)}
+		}
+	| CommonTableExprList ',' CommonTableExpr
+		{
+		$$ = append($1.([]ast.CTENode), $3.(ast.CTENode))
+		}
+	;
+
+CommonTableExpr:
+	Identifier OptParenthesizedColumnList asKeyword CTEBody
+		{
+		$$ = buildCommonTableExpr(syntaxIdent(yylex, $1, yyS[yypt-3].span), $2.([]lex.Ident), $4.(ast.StmtNode), yyVAL.span)
+		}
+	;
+
+CTEBody:
+	'(' SelectStmt ')'
+		{
+		$$ = $2.(*ast.SelectStmt)
+		}
+	| '(' SetOpStmt ')'
+		{
+		$$ = $2.(*ast.SetOprStmt)
+		}
+	| '(' ValuesSetOpStmt ')'
+		{
+		$$ = $2.(*ast.SetOprStmt)
+		}
+	| '(' WithSelectStmt ')'
+		{
+		$$ = $2.(ast.QueryNode)
+		}
+	| '(' ParenthesizedQueryStmt ')'
+		{
+		$$ = $2.(ast.QueryNode)
+		}
+	;
+
+SelectStmtBasic:
+	selectKeyword SelectStmtOptions SelectStmtFieldList OptSelectInto
+		{ if !buildSelectHead(yylex, $2, $3, $4, &$$) { return 1 } }
+	;
+
+SelectStmtFromDualTable:
+	SelectStmtBasic FromDual OptWhereClause OptGroupByClause OptHavingClause OptWindowClause
+		{
+		$$ = finishSelectFromDual(yylex, $1, $3, $4, $5, $6, yyS[yypt-4].offset, yyVAL.span)
+		}
+	;
+
+SelectStmtFromTable:
+	SelectStmtBasic fromKeyword TableRefsClause OptWhereClause OptGroupByClause OptHavingClause OptWindowClause
+		{
+		$$ = finishSelectFromTable(yylex, $1, $3, $4, $5, $6, $7, yyS[yypt-5].offset, yyVAL.span)
+		}
+	;
+
+FieldList:
+	Field
+		{
+		$$ = []*ast.SelectItem{$1.(*ast.SelectItem)}
+		}
+	| FieldList ',' Field
+		{
+		$$ = appendSelectField(yylex, $1, $3, yyS[yypt-1].offset)
+		}
+	;
+
+Field:
+	'*'
+		{
+		$$ = buildWildcardSelectItem(syntaxName(), yyVAL.span)
+		}
+	| Identifier '.' '*'
+		{
+		$$ = buildWildcardSelectItem(syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span)), yyVAL.span)
+		}
+	| Identifier '.' Identifier '.' '*'
+		{
+		name := syntaxName(syntaxIdent(yylex, $1, yyS[yypt-4].span), syntaxIdent(yylex, $3, yyS[yypt-2].span))
+		$$ = buildWildcardSelectItem(name, yyVAL.span)
+		}
+	| Expr OptFieldAsName
+		{
+		$$ = buildSelectItem($1, syntaxIdent(yylex, $2, yyS[yypt].span), yyVAL.span)
+		}
+	;
+
+OptFieldAsName:
+	/* EMPTY */
+
+		{
+		$$ = ""
+		}
+	| FieldAsName
+		{
+		$$ = $1
+		}
+	;
+
+FieldAsName:
+	Identifier
+		{
+		$$ = $1
+		}
+	| asKeyword Identifier
+		{
+		$$ = $2
+		yyVAL.span = yyS[yypt].span
+		}
+	| stringLiteralToken
+		{
+		$$ = $1
+		}
+	| asKeyword stringLiteralToken
+		{
+		$$ = $2
+		yyVAL.span = yyS[yypt].span
+		}
+	| asKeyword WindowFuncAliasName
+		{
+		$$ = $2
+		yyVAL.span = yyS[yypt].span
+		}
+	;
+
+TableRefsClause:
+	TableRefs
+		{
+		clause := &ast.TableRefsClause{BaseFromClause: pkast.BaseFromClause{Table: $1.(*ast.JoinExpr)}}
+		clause.SetSpan(yyVAL.span)
+		$$ = clause
+		}
+	;
+
+TableRefs:
+	EscapedTableRef
+		{
+		$$ = buildTableRefs($1, yyVAL.span)
+		}
+	| TableRefs ',' EscapedTableRef
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Type: pkast.JoinTypeInner})
+		}
+	;
+
+EscapedTableRef:
+	TableRef %prec belowSetPrecedence
+		{
+		$$ = $1
+		}
+	;
+
+TableRef:
+	TableFactor
+		{
+		$$ = $1
+		}
+	| JoinTable
+		{
+		$$ = $1
+		}
+	;
+
+TableFactor:
+	TableName OptPartitionNameList OptTableAsName OptIndexHintList
+		{
+		$$ = buildNamedTableSource($1, $2, yyS[yypt-2].span, $3, $4, yyVAL.span)
+		}
+	| SubSelect TableAsName OptParenthesizedColumnList
+		{
+		$$ = finishDerivedTableSource($2.(*ast.TableSource), $1.(*ast.SubqueryExpr).Query, $3.([]lex.Ident), yyVAL.span)
+		}
+	| '(' ValuesStmt ')' TableAsName OptParenthesizedColumnList
+		{
+		$$ = finishDerivedTableSource($4.(*ast.TableSource), $2.(*ast.ValuesStmt), $5.([]lex.Ident), yyVAL.span)
+		}
+	| '(' TableRefs ')'
+		{
+		$$ = finishGroupedJoin(yylex, $2, yyVAL.span)
+		}
+	/* https://dev.mysql.com/doc/refman/8.0/en/lateral-derived-tables.html */
+	| lateralKeyword '(' SelectStmt ')' TableAsName
+		{
+		$$ = finishLateralSelectSource(yylex, $3, $5, yyS[yypt-1].offset, yyVAL.span)
+		}
+	/* https://dev.mysql.com/doc/refman/8.0/en/lateral-derived-tables.html */
+	| lateralKeyword '(' SetOpStmt ')' TableAsName
+		{
+		$$ = finishLateralTableSource($5.(*ast.TableSource), $3.(*ast.SetOprStmt), yyVAL.span)
+		}
+	/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
+	| JSONTableExpr TableAsName
+		{
+		$$ = $2.(*ast.TableSource)
+		$$.(*ast.TableSource).Source = $1.(*ast.JSONTable)
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+JoinTable:
+	TableRef InnerJoinOperator TableRef %prec conditionlessJoinPrecedence /* Use %prec to evaluate production TableRef before cross join */
+		{
+		j := yyGetParser(yylex).addCrossJoin($1.(ast.ResultSetNode), $3.(ast.ResultSetNode))
+		j.SetSpan(yyVAL.span)
+		$$ = j
+		}
+	| TableRef InnerJoinOperator TableRef onKeyword Expr
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Type: pkast.JoinTypeInner, On: $5})
+		}
+	| TableRef InnerJoinOperator TableRef usingKeyword '(' ColumnNameList ')'
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Type: pkast.JoinTypeInner, Using: $6.([]ast.QualifiedName)})
+		}
+	| TableRef JoinType OptOuter joinKeyword TableRef onKeyword Expr
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Type: $2.(pkast.JoinType), On: $7})
+		}
+	| TableRef JoinType OptOuter joinKeyword TableRef usingKeyword '(' ColumnNameList ')'
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Type: $2.(pkast.JoinType), Using: $8.([]ast.QualifiedName)})
+		}
+	| TableRef naturalKeyword joinKeyword TableRef
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $4.(ast.ResultSetNode), Type: pkast.JoinTypeInner, Natural: true})
+		}
+	| TableRef naturalKeyword innerKeyword joinKeyword TableRef
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $5.(ast.ResultSetNode), Type: pkast.JoinTypeInner, Natural: true})
+		}
+	| TableRef naturalKeyword JoinType OptOuter joinKeyword TableRef
+		{
+		$$ = newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $6.(ast.ResultSetNode), Type: $3.(pkast.JoinType), Natural: true})
+		}
+	| TableRef straightJoinKeyword TableRef
+		{
+		join := newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Type: pkast.JoinTypeInner})
+		join.StraightJoin = true
+		$$ = join
+		}
+	| TableRef straightJoinKeyword TableRef onKeyword Expr
+		{
+		join := newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Type: pkast.JoinTypeInner, On: $5})
+		join.StraightJoin = true
+		$$ = join
+		}
+	| TableRef straightJoinKeyword TableRef usingKeyword '(' ColumnNameList ')'
+		{
+		join := newJoinExpr(yyVAL.span, pkast.BaseJoinExpr{Left: $1.(ast.ResultSetNode), Right: $3.(ast.ResultSetNode), Type: pkast.JoinTypeInner, Using: $6.([]ast.QualifiedName)})
+		join.StraightJoin = true
+		$$ = join
+		}
+	;
+
+JoinType:
+	leftKeyword
+		{
+		$$ = pkast.JoinTypeLeft
+		}
+	| rightKeyword
+		{
+		$$ = pkast.JoinTypeRight
+		}
+	;
+
+OptOuter:
+	/* EMPTY */
+
+		{
+
+		}
+	| outerKeyword
+	;
+
+InnerJoinOperator:
+	joinKeyword
+	| crossKeyword joinKeyword
+	| innerKeyword joinKeyword
+	;
+
+ValuesStmt:
+	ValuesStmtKeyword ValuesRowList
+		{
+		$$ = buildValuesStmt($2.([]pkast.RowNode), $1.(int), yyVAL.span)
+		}
+	;
+
+ValuesStmtKeyword:
+	valuesKeyword
+		{
+		$$ = yyGetParser(yylex).startOffset(&yyS[yypt])
+		}
+	;
+
+TableStmt:
+	tableKeyword TableName
+		{
+		$$ = buildTableStmt($2.(*ast.TableName), yyVAL.span)
+		}
+	;
+
+ValuesRowList:
+	ValuesRow
+		{
+		$$ = []pkast.RowNode{$1.(*ast.RowExpr)}
+		}
+	| ValuesRowList ',' ValuesRow
+		{ if !appendValuesRow(yylex, $1, $3, &$$) { return 1 } }
+	;
+
+ValuesRow:
+	rowKeyword '(' ExprList ')'
+		{
+		$$ = buildValuesRow($3, false, yyVAL.span)
+		}
+	| '(' ExprList ')'
+		{
+		$$ = buildValuesRow($2, true, yyVAL.span)
+		}
+	;
+
+OptTableAsName:
+	/* EMPTY */
+
+		{
+
+		tableSource := &ast.TableSource{}
+		tableSource.BaseTableSource.Alias = lex.Ident{Span: loc.InvalidSpan()}
+		$$ = tableSource
+		}
+	| TableAsName
+		{
+		$$ = $1
+		}
+	;
+
+TableAsName:
+	Identifier
+		{
+
+		tableSource := &ast.TableSource{}
+		tableSource.BaseTableSource.Alias = syntaxIdent(yylex, $1, yyS[yypt].span)
+		$$ = tableSource
+		}
+	| asKeyword Identifier
+		{
+
+		tableSource := &ast.TableSource{}
+		tableSource.BaseTableSource.Alias = syntaxIdent(yylex, $2, yyS[yypt].span)
+		$$ = tableSource
+		}
+	;
+
+IndexHintType:
+	useKeyword KeyOrIndex
+		{
+		$$ = ast.HintUse
+		}
+	| ignoreKeyword KeyOrIndex
+		{
+		$$ = ast.HintIgnore
+		}
+	| forceKeyword KeyOrIndex
+		{
+		$$ = ast.HintForce
+		}
+	;
+
+OptIndexHintScope:
+	/* EMPTY */
+
+		{
+		$$ = ast.HintForScan
+		}
+	| forKeyword joinKeyword
+		{
+		$$ = ast.HintForJoin
+		}
+	| forKeyword orderKeyword byKeyword
+		{
+		$$ = ast.HintForOrderBy
+		}
+	| forKeyword groupKeyword byKeyword
+		{
+		$$ = ast.HintForGroupBy
+		}
+	;
+
+IndexHint:
+	IndexHintType OptIndexHintScope '(' OptIndexNameList ')'
+		{
+		$$ = buildIndexHint($4.([]lex.Ident), $1.(ast.IndexHintType), $2.(ast.IndexHintScope), yyVAL.span)
+		}
+	;
+
+IndexHintList:
+	IndexHint
+		{
+		$$ = []*ast.IndexHint{$1.(*ast.IndexHint)}
+		}
+	| IndexHintList IndexHint
+		{
+		$$ = append($1.([]*ast.IndexHint), $2.(*ast.IndexHint))
+		}
+	;
+
+OptIndexHintList:
+	/* EMPTY */
+
+		{
+		var hintList []*ast.IndexHint
+		$$ = hintList
+		}
+	| IndexHintList
+		{
+		$$ = $1
+		}
+	;
+
+OptWhereClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| WhereClause
+		{
+		$$ = $1
+		}
+	;
+
+WhereClause:
+	whereKeyword Expr
+		{
+		$$ = $2
+		}
+	;
+
+GroupByClause:
+	groupKeyword byKeyword ByItemList OptGroupByWith
+		{
+		$$ = buildGroupBy($3.([]*syntaxByItem), $4, yyVAL.span)
+		}
+	;
+
+OptGroupByWith:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = 0
+		}
+	| withKeyword rollupKeyword
+		{
+		$$ = 1
+		}
+	| withKeyword cubeKeyword
+		{
+		$$ = 2
+		}
+	| withKeyword cascadedKeyword checkKeyword optionKeyword
+		{
+		$$ = 3
+		}
+	| withKeyword localKeyword checkKeyword optionKeyword
+		{
+		$$ = 4
+		}
+	;
+
+OptHavingClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| havingKeyword Expr
+		{
+		$2.SetSpan(yyS[yypt].span)
+		$$ = $2
+		}
+	;
+
+OrderByClause:
+	orderKeyword byKeyword ByItemList
+		{
+		$$ = syntaxOrderBy($3.([]*syntaxByItem), yyVAL.span)
+		}
+	;
+
+WithinGroupOrderBy:
+	orderKeyword byKeyword ByItem
+		{
+		$$ = syntaxOrderBy([]*syntaxByItem{$3.(*syntaxByItem)}, yyVAL.span)
+		}
+	;
+
+OptOrderByClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| OrderByClause
+		{
+		$$ = $1
+		}
+	;
+
+ByItemList:
+	ByItem
+		{
+		$$ = []*syntaxByItem{$1.(*syntaxByItem)}
+		}
+	| ByItemList ',' ByItem
+		{
+		$$ = append($1.([]*syntaxByItem), $3.(*syntaxByItem))
+		}
+	;
+
+ByItem:
+	Expr OptSortDirection
+		{
+		$$ = buildSyntaxByItem($1, $2, yyVAL.span)
+		}
+	;
+
+OptSortDirection:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+		// ASC by default
+	| ascKeyword
+		{
+		$$ = false
+		}
+	| descKeyword
+		{
+		$$ = true
+		}
+	;
+
+OptQueryLimitClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| limitKeyword LimitOption
+		{
+		$$ = buildQueryLimit(nil, $2.(ast.ExprNode), yyVAL.span)
+		}
+	| limitKeyword LimitOption ',' LimitOption
+		{
+		$$ = buildQueryLimit($2.(ast.ExprNode), $4.(ast.ExprNode), yyVAL.span)
+		}
+	| limitKeyword LimitOption offsetKeyword LimitOption
+		{
+		$$ = buildQueryLimit($4.(ast.ExprNode), $2.(ast.ExprNode), yyVAL.span)
+		}
+	;
+
+SelectStmtOptions:
+	OptTableOptimizerHints OptSelectOptions %prec emptyPrecedence
+		{
+		$$ = finishSelectOptions($2.(*selectOptionState), $1)
+		}
+	;
+
+OptSelectOptions:
+	OptSelectOptionsNoCache %prec emptyPrecedence
+	| OptSelectOptionsNoCache sqlCacheKeyword OptSelectOptionsNoCache
+		{
+		state := mergeSelectOptionStates($1.(*selectOptionState), $3.(*selectOptionState))
+		state.options.SQLCache = true
+		$$ = state
+		}
+	| OptSelectOptionsNoCache sqlNoCacheKeyword OptSelectOptionsNoCache
+		{
+		state := mergeSelectOptionStates($1.(*selectOptionState), $3.(*selectOptionState))
+		state.options.SQLCache = false
+		$$ = state
+		}
+	;
+
+OptSelectOptionsNoCache:
+	/* EMPTY */
+
+		{
+		$$ = newSelectOptionState()
+		}
+	| OptSelectOptionsNoCache SelectOption
+		{
+		state := $1.(*selectOptionState)
+		applySelectOption(state, $2.(string))
+		$$ = state
+		}
+	;
+
+SelectOption:
+	allKeyword
+		{
+		$$ = "ALL"
+		}
+	| DistinctKeyword
+		{
+		$$ = "DISTINCT"
+		}
+	| lowPriorityKeyword
+		{
+		$$ = "LOW_PRIORITY"
+		}
+	| highPriorityKeyword
+		{
+		$$ = "HIGH_PRIORITY"
+		}
+	| delayedKeyword
+		{
+		$$ = "DELAYED"
+		}
+	| sqlSmallResultKeyword
+		{
+		$$ = "SQL_SMALL_RESULT"
+		}
+	| sqlBigResultKeyword
+		{
+		$$ = "SQL_BIG_RESULT"
+		}
+	| sqlBufferResultKeyword
+		{
+		$$ = "SQL_BUFFER_RESULT"
+		}
+	| sqlCalcFoundRowsKeyword
+		{
+		$$ = "SQL_CALC_FOUND_ROWS"
+		}
+	| straightJoinKeyword
+		{
+		$$ = "STRAIGHT_JOIN"
+		}
+	;
+
+OptTableOptimizerHints:
+	/* EMPTY */
+		{
+
+		$$ = nil
+		}
+	| hintBeginToken TableOptimizerHintList hintEndToken
+		{
+		$$ = $2
+		}
+	| hintBeginToken error hintEndToken
+		{
+		Errflag = 0
+		yyGetParser(yylex).lastErrorAsWarn()
+		$$ = nil
+		}
+	;
+
+TableOptimizerHintList:
+	TableOptimizerHint
+		{
+		$$ = []*ast.OptimizerHint{$1.(*ast.OptimizerHint)}
+		}
+	| TableOptimizerHintList TableOptimizerHint
+		{
+		$$ = append($1.([]*ast.OptimizerHint), $2.(*ast.OptimizerHint))
+		}
+	;
+
+TableOptimizerHint:
+	maxExecutionTimeKeyword '(' NUM ')'
+		{
+		$$ = buildOptimizerHint(getUint64FromNUM($3), yyVAL.span)
+		}
+	;
+
+SelectStmtFieldList:
+	FieldList
+		{
+		$$ = buildSelectFieldList($1, yyVAL.span)
+		}
+	;
+
+OptGroupByClause:
+	/* EMPTY */
+		{
+
+		$$ = nil
+		}
+	| GroupByClause
+	;
+
+// See https://dev.mysql.com/doc/refman/5.7/en/subqueries.html
+SubSelect:
+	'(' SelectStmt ')'
+		{
+		$$ = buildSubSelect($2.(*ast.SelectStmt), yyGetParser(yylex), true, yyS[yypt-1].offset, yyS[yypt].offset, yyVAL.span)
+		}
+	| '(' SetOpStmt ')'
+		{
+		$$ = buildSubSelect($2.(*ast.SetOprStmt), yyGetParser(yylex), false, yyS[yypt-1].offset, yyS[yypt].offset, yyVAL.span)
+		}
+	| '(' WithSelectStmt ')'
+		{
+		$$ = buildSubSelect($2.(ast.QueryNode), yyGetParser(yylex), false, yyS[yypt-1].offset, yyS[yypt].offset, yyVAL.span)
+		}
+	| '(' SubSelect ')'
+		{
+		expr := $2.(*ast.SubqueryExpr)
+		expr.SetSpan(yyVAL.span)
+		$$ = expr
+		}
+	| '(' SubSelect ParenQueryTail ')'
+		{
+		queryTail := parenQueryTail($2.(*ast.SubqueryExpr).Query, $3)
+		queryTail.SetSpan(loc.Cover(yyS[yypt-2].span, yyS[yypt-1].span))
+		$$ = buildSubSelect(queryTail, yyGetParser(yylex), false, yyS[yypt-2].offset, yyS[yypt].offset, yyVAL.span)
+		}
+	;
+
+// See https://dev.mysql.com/doc/refman/5.7/en/innodb-locking-reads.html
+OptSelectLock:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = nil
+		}
+	| SelectLockClause
+	;
+
+SelectLockClause:
+	forKeyword updateKeyword OptLockedTableList OptSelectLockWait
+		{
+		$$ = buildSelectLock(ast.SelectLockForUpdate, $3.([]*ast.TableName), $4.(ast.SelectLockWaitPolicy))
+		}
+	| forKeyword shareKeyword OptLockedTableList OptSelectLockWait
+		{
+		$$ = buildSelectLock(ast.SelectLockForShare, $3.([]*ast.TableName), $4.(ast.SelectLockWaitPolicy))
+		}
+	| lockKeyword inKeyword shareKeyword modeKeyword
+		{
+
+		lock := &ast.SelectLockInfo{}
+		lock.Type = ast.SelectLockInShareMode
+		$$ = lock
+		}
+	;
+
+OptLockedTableList:
+	/* EMPTY */
+		{
+
+		$$ = ([]*ast.TableName)(nil)
+		}
+	| ofKeyword TableNameList
+		{
+		$$ = $2.([]*ast.TableName)
+		}
+	;
+
+OptSelectLockWait:
+	/* EMPTY */
+		{
+
+		$$ = ast.SelectLockWaitDefault
+		}
+	| nowaitKeyword
+		{
+		$$ = ast.SelectLockWaitNoWait
+		}
+	| skipKeyword lockedKeyword
+		{
+		$$ = ast.SelectLockWaitSkipLocked
+		}
+	;
+
+// See https://dev.mysql.com/doc/refman/8.0/en/union.html
+// See https://mariadb.com/kb/en/intersect/
+// See https://mariadb.com/kb/en/except/
+ValuesSetOpStmt:
+	ValuesSetOpList
+		{ if !finishValuesSetOp(yylex, $1, yyVAL.span, &$$) { return 1 } }
+	;
+
+ValuesSetOpList:
+	ValuesStmt SetOp ValuesSetOpOperand
+		{
+		first := $1.(*ast.ValuesStmt)
+		next := $3.(ast.QueryNode)
+		$$ = setOprParts{{query: first}, {query: next, operator: *$2.(*ast.SetOprType)}}
+		}
+	| SetOpClauseList SetOp ValuesStmt
+		{
+		$$ = appendValuesSetOp(yylex, $1, $3, $2, yyS[yypt-1].offset)
+		}
+	| SetOpClauseList SetOp ValuesSetOpGroup
+		{
+		$$ = appendValuesSetOp(yylex, $1, $3, $2, yyS[yypt-1].offset)
+		}
+	| ValuesSetOpGroup SetOp ValuesSetOpOperand
+		{
+		first := $1.(ast.QueryNode)
+		next := $3.(ast.QueryNode)
+		$$ = setOprParts{{query: first}, {query: next, operator: *$2.(*ast.SetOprType)}}
+		}
+	| ValuesSetOpList SetOp ValuesSetOpOperand
+		{
+		$$ = appendValuesSetOp(yylex, $1, $3, $2, yyS[yypt-1].offset)
+		}
+	;
+
+ValuesSetOpOperand:
+	SetOpClause
+		{
+		$$ = $1.(setOprParts)[0].query
+		}
+	| ValuesStmt
+		{
+		$$ = $1.(*ast.ValuesStmt)
+		}
+	| ValuesSetOpGroup
+		{
+		$$ = $1.(ast.QueryNode)
+		}
+	;
+
+ValuesSetOpGroup:
+	'(' ValuesSetOpStmt ')'
+		// Do not add ValuesSetOprStmt to SubSelect: that would make VALUES '('
+		// ambiguous with the VALUES(column) expression in general expression contexts.
+		{
+		$$ = buildSetOpGroup($2, yyVAL.span)
+		}
+	;
+
+SetOpStmt:
+	SetOpStmtWithoutSeparateTail
+	| SetOpStmtWithSeparateTail
+	;
+
+SetOpStmtWithoutSeparateTail:
+	SetOpClauseList SetOp SelectStmt
+		{ if !finishSelectSetOp(yylex, $1, $3, $2, yyS[yypt-1].offset, yyVAL.span, &$$) { return 1 } }
+	| SetOpClauseList SetOp SubSelect
+		{ if !finishSubquerySetOp(yylex, $1, $3, $2, yyS[yypt-1].offset, yyVAL.span, &$$) { return 1 } }
+	;
+
+SetOpStmtWithSeparateTail:
+	SetOpClauseList SetOp SubSelect ParenQueryTail
+		{ if !finishSubquerySetOpTail(yylex, $1, $3, $2, $4, yyS[yypt-2].offset, yyVAL.span, &$$) { return 1 } }
+	;
+
+SetOpClauseList:
+	SetOpClause
+	| SetOpClauseList SetOp SetOpClause
+		{
+		$$ = appendSetOpClause(yylex, $1, $3, $2, yyS[yypt-1].offset)
+		}
+	;
+
+SetOpClause:
+	SelectStmt
+		{
+		$$ = setOprParts{{query: $1.(*ast.SelectStmt)}}
+		}
+	| SubSelect
+		{
+		$$ = setOprParts{{query: setOprQueryFromSubSelect($1.(*ast.SubqueryExpr))}}
+		}
+	;
+
+SetOp:
+	unionKeyword OptSetOpQuantifier
+		{
+		$$ = setOpType($2.(bool), ast.Union, ast.UnionAll)
+		}
+	| exceptKeyword OptSetOpQuantifier
+		{
+		$$ = setOpType($2.(bool), ast.Except, ast.ExceptAll)
+		}
+	| intersectKeyword OptSetOpQuantifier
+		{
+		$$ = setOpType($2.(bool), ast.Intersect, ast.IntersectAll)
+		}
+	;
+
+OptSetOpQuantifier:
+	OptSetQuantifierDefaultDistinct
+	;
+
+// SetOprLimit is a non-empty LIMIT clause, used so that a set operation
+// operand followed by an optional LIMIT does not introduce a reduce/reduce
+// conflict against the operand-without-LIMIT production.
+SetOpLimit:
+	limitKeyword LimitOption
+		{
+		$$ = buildQueryLimit(nil, $2.(ast.ExprNode), yyVAL.span)
+		}
+	| limitKeyword LimitOption ',' LimitOption
+		{
+		$$ = buildQueryLimit($2.(ast.ExprNode), $4.(ast.ExprNode), yyVAL.span)
+		}
+	| limitKeyword LimitOption offsetKeyword LimitOption
+		{
+		$$ = buildQueryLimit($4.(ast.ExprNode), $2.(ast.ExprNode), yyVAL.span)
+		}
+	;
+
+OptWindowClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| windowKeyword WindowDefinitionList
+		{
+		$$ = $2.([]pkast.WindowSpecNode)
+		}
+	;
+
+WindowDefinitionList:
+	WindowDefinition
+		{
+		$$ = []pkast.WindowSpecNode{$1.(*ast.WindowSpec)}
+		}
+	| WindowDefinitionList ',' WindowDefinition
+		{
+		$$ = append($1.([]pkast.WindowSpecNode), $3.(*ast.WindowSpec))
+		}
+	;
+
+WindowDefinition:
+	WindowName asKeyword WindowSpec
+		{
+		$$ = nameWindowSpec($3.(*ast.WindowSpec), syntaxIdent(yylex, $1, yyS[yypt-2].span), yyVAL.span)
+		}
+	;
+
+WindowSpec:
+	'(' WindowSpecDetails ')'
+		{
+		windowSpec := $2.(*ast.WindowSpec)
+		windowSpec.SetSpan(yyVAL.span)
+		$$ = windowSpec
+		}
+	;
+
+WindowSpecDetails:
+	OptExistingWindowName OptWindowPartitionClause OptWindowOrderByClause OptWindowFrameClause
+		{
+		$$ = buildWindowSpec(syntaxIdent(yylex, $1, yyS[yypt-3].span), $2, $3, $4, yyVAL.span)
+		}
+	;
+
+OptExistingWindowName:
+	/* EMPTY */
+
+		{
+		$$ = ""
+		}
+	| WindowName
+		{
+		$$ = $1
+		}
+	;
+
+OptWindowPartitionClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| partitionKeyword byKeyword ByItemList
+		{
+		$$ = syntaxPartitionBy($3.([]*syntaxByItem), yyVAL.span)
+		}
+	;
+
+OptWindowOrderByClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| orderKeyword byKeyword ByItemList
+		{
+		$$ = syntaxOrderBy($3.([]*syntaxByItem), yyVAL.span)
+		}
+	;
+
+OptWindowFrameClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| WindowFrameUnits WindowFrameExtent OptWindowFrameExclusion
+		{
+		frame, _ := $3.(*ast.FrameClause)
+		$$ = buildWindowFrameClause(frame, $1.(ast.FrameType), $2, yyS[yypt-2].offset, yyVAL.span)
+		}
+	;
+
+WindowFrameExtent:
+	WindowFrameStart
+		{
+		$$ = buildWindowFrameExtent($1.(*ast.FrameBound))
+		}
+	| WindowFrameBetween
+		{
+		$$ = $1
+		}
+	;
+
+WindowFrameStart:
+	unboundedKeyword precedingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Preceding, true, nil, lex.Ident{}, 0, yyVAL.span)
+		}
+	| NumLiteral precedingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Preceding, false, $1.(ast.ExprNode), lex.Ident{}, 0, yyVAL.span)
+		}
+	| StringLiteral precedingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Preceding, false, finalizeStringLiteral(yylex, $1.(*stringLiteralParts)), lex.Ident{}, yyS[yypt-1].offset, yyVAL.span)
+		}
+	| parameterToken precedingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Preceding, false, yyGetParser(yylex).newParamMarkerExpr(yyS[yypt-1].span), lex.Ident{}, 0, yyVAL.span)
+		}
+	| intervalKeyword Expr TimeUnit precedingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Preceding, false, $2, syntaxIdent(yylex, $3, yyS[yypt-1].span), 0, yyVAL.span)
+		}
+	| currentKeyword rowKeyword
+		{
+		$$ = buildWindowFrameBound(ast.CurrentRow, false, nil, lex.Ident{}, 0, yyVAL.span)
+		}
+	;
+
+WindowFrameBetween:
+	betweenKeyword WindowFrameBound andKeyword WindowFrameBound
+		{
+		$$ = buildWindowFrameBetween($2.(*ast.FrameBound), $4.(*ast.FrameBound), yyS[yypt-2].span, yyS[yypt].span)
+		}
+	;
+
+WindowFrameBound:
+	WindowFrameStart
+		{
+		bound := $1.(*ast.FrameBound)
+		bound.SetSpan(yyVAL.span)
+		$$ = bound
+		}
+	| unboundedKeyword followingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Following, true, nil, lex.Ident{}, 0, yyVAL.span)
+		}
+	| NumLiteral followingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Following, false, $1.(ast.ExprNode), lex.Ident{}, 0, yyVAL.span)
+		}
+	| StringLiteral followingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Following, false, finalizeStringLiteral(yylex, $1.(*stringLiteralParts)), lex.Ident{}, yyS[yypt-1].offset, yyVAL.span)
+		}
+	| parameterToken followingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Following, false, yyGetParser(yylex).newParamMarkerExpr(yyS[yypt-1].span), lex.Ident{}, 0, yyVAL.span)
+		}
+	| intervalKeyword Expr TimeUnit followingKeyword
+		{
+		$$ = buildWindowFrameBound(ast.Following, false, $2, syntaxIdent(yylex, $3, yyS[yypt-1].span), 0, yyVAL.span)
+		}
+	;
+
+OptOverClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| OverClause
+		{
+		spec := $1.(*ast.WindowSpec)
+		$$ = spec
+		}
+	;
+
+OverClause:
+	overKeyword WindowNameOrSpec
+		{
+		windowSpec := $2.(*ast.WindowSpec)
+		windowSpec.SetSpan(yyVAL.span)
+		$$ = windowSpec
+		}
+	;
+
+WindowNameOrSpec:
+	WindowName
+		{
+		$$ = buildWindowAlias(syntaxIdent(yylex, $1, yyS[yypt].span), yyVAL.span)
+		}
+	| WindowSpec
+		{
+		$$ = $1.(*ast.WindowSpec)
+		}
+	;
+
+OptWindowFrameExclusion:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| excludeKeyword currentKeyword rowKeyword
+		{
+		$$ = buildWindowFrameExclusion(pkast.WindowFrameExcludeCurrentRow, yyS[yypt-2].offset)
+		}
+	| excludeKeyword groupKeyword
+		{
+		$$ = buildWindowFrameExclusion(pkast.WindowFrameExcludeGroup, yyS[yypt-1].offset)
+		}
+	| excludeKeyword tiesKeyword
+		{
+		$$ = buildWindowFrameExclusion(pkast.WindowFrameExcludeTies, yyS[yypt-1].offset)
+		}
+	| excludeKeyword noKeyword othersKeyword
+		{
+		$$ = buildWindowFrameExclusion(pkast.WindowFrameExcludeNoOthers, yyS[yypt-2].offset)
+		}
+	;
+
+WindowFrameUnits:
+	rowsKeyword
+		{
+		$$ = ast.FrameType(ast.Rows)
+		}
+	| rangeKeyword
+		{
+		$$ = ast.FrameType(ast.Ranges)
+		}
+	| groupsKeyword
+		{
+		$$ = ast.FrameType(ast.Groups)
+		}
+	;
+
+// Prepared Statement End
+WithSelectStmt:
+	WithClause SelectStmt
+		{
+		$$ = attachQueryWith($2.(*ast.SelectStmt), $1.(*ast.WithClause), yyVAL.span)
+		}
+	| WithClause SetOpStmt
+		{
+		$$ = attachQueryWith($2.(*ast.SetOprStmt), $1.(*ast.WithClause), yyVAL.span)
+		}
+	| WithClause ValuesSetOpStmt
+		{
+		$$ = attachQueryWith($2.(*ast.SetOprStmt), $1.(*ast.WithClause), yyVAL.span)
+		}
+	| WithClause ParenthesizedQueryStmt
+		{
+		stmt := withClauseSelect($1.(*ast.WithClause), $2.(ast.QueryNode)).(ast.StmtNode)
 		stmt.SetSpan(yyVAL.span)
 		$$ = stmt
 		}
 	;
 
-ReturningClauseOpt:
+OptSelectInto:
+	/* EMPTY */
+	%prec emptyPrecedence
 		{
-		/* EMPTY */
+		$$ = nil
+		}
+	| SelectIntoClause
+	;
+
+SelectIntoClause:
+	intoKeyword SpNameList
+		{
+		$$ = buildSelectInto(ast.SelectIntoVarList, "", $2.([]*ast.VariableTarget), yyVAL.span)
+		}
+	| intoKeyword outfileKeyword stringLiteralToken SelectIntoOutfileOptions
+		{
+		$$ = finishSelectOutfile($4.(*ast.SelectIntoStatement), $3, yyVAL.span)
+		}
+	| intoKeyword dumpfileKeyword stringLiteralToken
+		{
+		$$ = buildSelectInto(ast.SelectIntoDumpfile, $3, nil, yyVAL.span)
+		}
+	;
+
+SelectIntoOutfileOptions:
+	OptFileCharsetClause OptFields OptLines
+		{
+		$$ = buildSelectOutfileOptions(charsetName(syntaxIdentFromParts(yylex, $1, yyS[yypt-2].nameSpan)), $2.(*ast.FieldsClause), $3.(*ast.LinesClause))
+		}
+	;
+
+// A nonempty tail avoids ambiguity with ordinary parenthesized expressions.
+ParenQueryTail:
+	OrderByClause OptQueryLimitClause OptSelectLock OptSelectInto
+		{
+		limit, _ := $2.(*ast.Limit)
+		$$ = finishParenQueryTail(parenQueryTailShape{OrderBy: $1.(*ast.OrderByClause), Limit: limit}, $3, $4)
+		}
+	| OrderByClause OptQueryLimitClause SelectIntoClause OptSelectLock
+		{
+		limit, _ := $2.(*ast.Limit)
+		$$ = finishParenQueryTail(parenQueryTailShape{OrderBy: $1.(*ast.OrderByClause), Limit: limit, Into: $3.(*ast.SelectIntoStatement)}, $4, nil)
+		}
+	| SetOpLimit OptSelectLock OptSelectInto
+		{
+		$$ = finishParenQueryTail(parenQueryTailShape{Limit: $1.(*ast.Limit)}, $2, $3)
+		}
+	| SetOpLimit SelectIntoClause OptSelectLock
+		{
+		$$ = finishParenQueryTail(parenQueryTailShape{Limit: $1.(*ast.Limit), Into: $2.(*ast.SelectIntoStatement)}, $3, nil)
+		}
+	| SelectLockClause OptSelectInto
+		{
+		$$ = finishParenQueryTail(parenQueryTailShape{Lock: $1.(*ast.SelectLockInfo)}, nil, $2)
+		}
+	| SelectIntoClause OptSelectLock
+		{
+		$$ = finishParenQueryTail(parenQueryTailShape{Into: $1.(*ast.SelectIntoStatement)}, $2, nil)
+		}
+	;
+
+ParenthesizedQueryStmt:
+	SubSelect %prec '('
+		{
+		$$ = $1.(*ast.SubqueryExpr).Query.(ast.StmtNode)
+		}
+	| SubSelect ParenQueryTail %prec '('
+		{
+		queryTail := parenQueryTail($1.(*ast.SubqueryExpr).Query, $2)
+		queryTail.SetSpan(yyVAL.span)
+		$$ = queryTail
+		}
+	;
+
+ProcedureAnalyseStmt:
+	SelectStmt ProcedureAnalyseClause OptSelectLock
+		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, &$$) { return 1 } }
+	| SetOpStmt ProcedureAnalyseClause OptSelectLock
+		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, &$$) { return 1 } }
+	| ParenthesizedQueryStmt ProcedureAnalyseClause OptSelectLock
+		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, &$$) { return 1 } }
+	;
+
+// DML (INSERT/UPDATE/DELETE)
+
+// Data manipulation statements
+InsertStmt:
+	insertKeyword OptTableOptimizerHints OptPriority OptIgnore OptInto TableName OptPartitionNameList InsertValues OptOnDuplicateKeyUpdateClause OptReturningClause
+		{
+		$$ = finishInsertStmt($8.(*ast.InsertStmt), $3, $4, $6, $7, yyS[yypt-3].span, $9, $10, yyVAL.span)
+		}
+	;
+
+OptReturningClause:
+	/* EMPTY */
+		{
+
 		$$ = (*ast.FieldList)(nil)
 		}
 	| returningKeyword FieldList
 		{
-
-		fieldList := &ast.FieldList{}
-		fieldList.Items = $2
-
+		fieldList := &ast.FieldList{Items: $2}
 		fieldList.SetSpan(yyS[yypt].span)
 		$$ = fieldList
 		}
 	;
 
 InsertValues:
-	'(' ColumnNameListOpt ')' ValuesKeyword ValuesList InsertRowAliasOpt
+	'(' OptColumnNameList ')' ValuesKeyword ValuesList OptInsertRowAlias
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.BaseInsertStmt.Columns = syntaxInsertColumns($2.([]ast.QualifiedName))
-		stmt.BaseInsertStmt.Values = $5.([][]ast.ExprNode)
-		stmt.RowAlias = $6.(*ast.InsertRowAlias)
-		$$ = stmt
+		$$ = &ast.InsertStmt{BaseInsertStmt: pkast.BaseInsertStmt{Columns: syntaxInsertColumns($2.([]ast.QualifiedName)), Values: $5.([][]ast.ExprNode)}, RowAlias: $6.(*ast.InsertRowAlias)}
 		}
-	| '(' ColumnNameListOpt ')' SelectStmt
+	| '(' OptColumnNameList ')' SelectStmt
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.BaseInsertStmt.Columns = syntaxInsertColumns($2.([]ast.QualifiedName))
-		stmt.BaseInsertStmt.Query = $4.(*ast.SelectStmt)
-		$$ = stmt
+		$$ = &ast.InsertStmt{BaseInsertStmt: pkast.BaseInsertStmt{Columns: syntaxInsertColumns($2.([]ast.QualifiedName)), Query: $4.(*ast.SelectStmt)}}
 		}
-	| '(' ColumnNameListOpt ')' '(' SelectStmt ')'
+	| '(' OptColumnNameList ')' '(' SelectStmt ')'
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.BaseInsertStmt.Columns = syntaxInsertColumns($2.([]ast.QualifiedName))
-		stmt.BaseInsertStmt.Query = $5.(*ast.SelectStmt)
-		$$ = stmt
+		$$ = &ast.InsertStmt{BaseInsertStmt: pkast.BaseInsertStmt{Columns: syntaxInsertColumns($2.([]ast.QualifiedName)), Query: $5.(*ast.SelectStmt)}}
 		}
-	| '(' ColumnNameListOpt ')' SetOprStmt
+	| '(' OptColumnNameList ')' SetOpStmt
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.BaseInsertStmt.Columns = syntaxInsertColumns($2.([]ast.QualifiedName))
-		stmt.BaseInsertStmt.Query = $4.(*ast.SetOprStmt)
-		$$ = stmt
+		$$ = &ast.InsertStmt{BaseInsertStmt: pkast.BaseInsertStmt{Columns: syntaxInsertColumns($2.([]ast.QualifiedName)), Query: $4.(*ast.SetOprStmt)}}
 		}
-	| '(' ColumnNameListOpt ')' WithSelectStmt
+	| '(' OptColumnNameList ')' WithSelectStmt
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.BaseInsertStmt.Columns = syntaxInsertColumns($2.([]ast.QualifiedName))
-		stmt.BaseInsertStmt.Query = $4.(ast.QueryNode)
-		$$ = stmt
+		$$ = &ast.InsertStmt{BaseInsertStmt: pkast.BaseInsertStmt{Columns: syntaxInsertColumns($2.([]ast.QualifiedName)), Query: $4.(ast.QueryNode)}}
 		}
-	| '(' ColumnNameListOpt ')' '(' WithSelectStmt ')'
+	| '(' OptColumnNameList ')' '(' WithSelectStmt ')'
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.BaseInsertStmt.Columns = syntaxInsertColumns($2.([]ast.QualifiedName))
-		stmt.BaseInsertStmt.Query = $5.(ast.QueryNode)
-		$$ = stmt
+		$$ = &ast.InsertStmt{BaseInsertStmt: pkast.BaseInsertStmt{Columns: syntaxInsertColumns($2.([]ast.QualifiedName)), Query: $5.(ast.QueryNode)}}
 		}
-	| ValuesKeyword ValuesList InsertRowAliasOpt %prec insertValuesPrecedence
+	| ValuesKeyword ValuesList OptInsertRowAlias %prec insertValuesPrecedence
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.BaseInsertStmt.Values = $2.([][]ast.ExprNode)
-		stmt.RowAlias = $3.(*ast.InsertRowAlias)
-		$$ = stmt
+		$$ = &ast.InsertStmt{BaseInsertStmt: pkast.BaseInsertStmt{Values: $2.([][]ast.ExprNode)}, RowAlias: $3.(*ast.InsertRowAlias)}
 		}
 	| '(' SelectStmt ')'
 		{
@@ -1876,7 +3334,7 @@ InsertValues:
 		stmt.BaseInsertStmt.Query = $1.(*ast.SelectStmt)
 		$$ = stmt
 		}
-	| SetOprStmt
+	| SetOpStmt
 		{
 
 		stmt := &ast.InsertStmt{}
@@ -1897,13 +3355,9 @@ InsertValues:
 		stmt.BaseInsertStmt.Query = $2.(ast.QueryNode)
 		$$ = stmt
 		}
-	| setKeyword ColumnSetValueListOpt InsertRowAliasOpt
+	| setKeyword OptColumnSetValueList OptInsertRowAlias
 		{
-
-		stmt := &ast.InsertStmt{}
-		stmt.Assignments = $2.([]*ast.Assignment)
-		stmt.RowAlias = $3.(*ast.InsertRowAlias)
-		$$ = stmt
+		$$ = &ast.InsertStmt{Assignments: $2.([]*ast.Assignment), RowAlias: $3.(*ast.InsertRowAlias)}
 		}
 	;
 
@@ -1948,7 +3402,7 @@ RowValueElementList:
 	;
 
 ExprOrDefault:
-	Expression
+	Expr
 	| defaultKeyword
 		{
 		expr := &ast.DefaultExpr{}
@@ -1960,27 +3414,13 @@ ExprOrDefault:
 ColumnSetValue:
 	ColumnName equalToken ExprOrDefault
 		{
-
-		name := $1.(ast.QualifiedName)
-		assignment := &ast.Assignment{}
-		var qualifiedName ast.QualifiedName = name
-		var sourceSpan loc.Span = name.Span
-
-		ref := &ast.ColumnRef{}
-		ref.BaseColumnRef.Name = qualifiedName
-
-		ref.SetSpan(sourceSpan)
-		assignment.Target = (*ast.ColumnRef)(ref)
-
-		assignment.Expr = $3
-
-		assignment.SetSpan(yyVAL.span)
-		$$ = assignment
+		$$ = buildAssignment(syntaxName($1.([]lex.Ident)...), $3, yyVAL.span)
 		}
 	;
 
-ColumnSetValueListOpt:
+OptColumnSetValueList:
 	/* EMPTY */
+
 		{
 		$$ = []*ast.Assignment{}
 		}
@@ -1988,7 +3428,7 @@ ColumnSetValueListOpt:
 		{
 		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
 		}
-	| ColumnSetValueListOpt ',' ColumnSetValue
+	| OptColumnSetValueList ',' ColumnSetValue
 		{
 		$$ = append($1.([]*ast.Assignment), $3.(*ast.Assignment))
 		}
@@ -1998,8 +3438,9 @@ ColumnSetValueListOpt:
  * ON DUPLICATE KEY UPDATE col_name=expr [, col_name=expr] ...
  * See https://dev.mysql.com/doc/refman/5.7/en/insert-on-duplicate.html
  */
-OnDuplicateKeyUpdateClauseOpt:
+OptOnDuplicateKeyUpdateClause:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -2013,25 +3454,243 @@ OnDuplicateKeyUpdateClauseOpt:
 // Replace Statements
 // See https://dev.mysql.com/doc/refman/5.7/en/replace.html
 ReplaceStmt:
-	replaceKeyword TableOptimizerHintsOpt PriorityOpt IntoOpt TableName PartitionNameListOpt InsertValues
+	replaceKeyword OptTableOptimizerHints OptPriority OptInto TableName OptPartitionNameList InsertValues
+		{ if !buildReplaceStatement(yylex, $7, $3, $5, $6, yyS[yypt-1].span, yyVAL.span, &$$) { return 1 } }
+	;
+
+AssignmentList:
+	Assignment
 		{
-		stmt := $7.(*ast.InsertStmt)
-		if stmt.RowAlias != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "REPLACE does not accept a row alias"))
-			return 1
+		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
 		}
-		stmt.IsReplace = true
-		stmt.Priority = $3.(mysql.PriorityEnum)
-		tn := $5.(*ast.TableName)
-		tn.PartitionNames = $6.([]lex.Ident)
-		if len(tn.PartitionNames) > 0 {
-			tn.SetSpan(loc.Cover(tn.Span(), yyS[yypt-1].span))
-		}
-		stmt.Table = tn
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
+	| AssignmentList ',' Assignment
+		{
+		$$ = append($1.([]*ast.Assignment), $3.(*ast.Assignment))
 		}
 	;
+
+Assignment:
+	ColumnName equalToken ExprOrDefault
+		{
+		$$ = buildAssignment(syntaxName($1.([]lex.Ident)...), $3, yyVAL.span)
+		}
+	;
+
+UpdateStmt:
+	updateKeyword OptTableOptimizerHints OptPriority OptIgnore TableRef setKeyword AssignmentList OptWhereClause OptOrderByClause OptLimitClause OptReturningClause
+		{
+		$$ = buildUpdateStmt($3, $5, yyS[yypt-6].span, $7, $4, $2, $8, $9, $10, $11, yyVAL.span)
+		}
+	| updateKeyword OptTableOptimizerHints OptPriority OptIgnore TableRefs setKeyword AssignmentList OptWhereClause OptReturningClause
+		{
+		$$ = buildUpdateStmt($3, $5, yyS[yypt-4].span, $7, $4, $2, $8, nil, nil, $9, yyVAL.span)
+		}
+	;
+
+DeleteStmt:
+	deleteKeyword OptTableOptimizerHints OptPriority OptQuick OptIgnore fromKeyword TableName OptPartitionNameList OptIndexHintList OptWhereClause OptOrderByClause OptLimitClause OptReturningClause
+		{
+		$$ = buildSingleTableDelete($7, $8, yyS[yypt-5].span, $9, yyS[yypt-4].span, $3, $4, $5, $2, $10, $11, $12, $13, yyVAL.span)
+		}
+	| deleteKeyword OptTableOptimizerHints OptPriority OptQuick OptIgnore TableNameList fromKeyword TableRefs OptWhereClause
+		{
+		$$ = buildMultiTableDelete($3, $4, $5, true, $6, $8, yyS[yypt-1].span, $2, $9, nil, nil, yyVAL.span)
+		}
+	| deleteKeyword OptTableOptimizerHints OptPriority OptQuick OptIgnore fromKeyword TableNameList usingKeyword TableRefs OptWhereClause OptOrderByClause OptLimitClause
+		{
+		$$ = buildMultiTableDelete($3, $4, $5, false, $7, $9, yyS[yypt-3].span, $2, $10, $11, $12, yyVAL.span)
+		}
+	;
+
+OptColumnNameOrUserVariableList:
+	/* EMPTY */
+
+		{
+		$$ = []*ast.ColumnNameOrUserVar{}
+		}
+	| ColumnNameOrUserVariableList
+		{
+		$$ = $1.([]*ast.ColumnNameOrUserVar)
+		}
+	;
+
+ColumnNameOrUserVariableList:
+	ColumnNameOrUserVariable
+		{
+		$$ = []*ast.ColumnNameOrUserVar{$1.(*ast.ColumnNameOrUserVar)}
+		}
+	| ColumnNameOrUserVariableList ',' ColumnNameOrUserVariable
+		{
+		$$ = append($1.([]*ast.ColumnNameOrUserVar), $3.(*ast.ColumnNameOrUserVar))
+		}
+	;
+
+ColumnNameOrUserVariable:
+	ColumnName
+		{
+
+		columnNameOrUserVar := &ast.ColumnNameOrUserVar{}
+		columnNameOrUserVar.ColumnName = namePointer(syntaxName($1.([]lex.Ident)...))
+		$$ = columnNameOrUserVar
+		}
+	| UserVariable
+		{
+
+		columnNameOrUserVar := &ast.ColumnNameOrUserVar{}
+		columnNameOrUserVar.UserVar = $1.(*ast.VariableExpr)
+		$$ = columnNameOrUserVar
+		}
+	;
+
+OptParenthesizedColumnNameOrUserVariableList:
+	/* EMPTY */
+
+		{
+		$$ = []*ast.ColumnNameOrUserVar{}
+		}
+	| '(' OptColumnNameOrUserVariableList ')'
+		{
+		$$ = $2.([]*ast.ColumnNameOrUserVar)
+		}
+	;
+
+OptQuick:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = false
+		}
+	| quickKeyword
+		{
+		$$ = true
+		}
+	;
+
+OptIgnore:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| ignoreKeyword
+		{
+		$$ = true
+		}
+	;
+
+OptLimitClause:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| limitKeyword LimitOption
+		{
+		limit := &ast.Limit{BaseLimit: pkast.BaseLimit{Count: $2.(ast.ExprNode)}}
+		limit.SetSpan(yyVAL.span)
+		$$ = limit
+		}
+	;
+
+OptPriority:
+	/* EMPTY */
+
+		{
+		$$ = mysql.NoPriority
+		}
+	| lowPriorityKeyword
+		{
+		$$ = mysql.LowPriority
+		}
+	| highPriorityKeyword
+		{
+		$$ = mysql.HighPriority
+		}
+	| delayedKeyword
+		{
+		$$ = mysql.DelayedPriority
+		}
+	;
+
+WithUpdateStmt:
+	WithClause UpdateStmt
+		{
+		$$ = $2
+		$$.(*ast.UpdateStmt).With = $1.(*ast.WithClause)
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+WithDeleteStmt:
+	WithClause DeleteStmt
+		{
+		$$ = $2
+		$$.(*ast.DeleteStmt).With = $1.(*ast.WithClause)
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+// https://dev.mysql.com/doc/refman/5.7/en/insert.html
+// INSERT [LOW_PRIORITY | DELAYED | HIGH_PRIORITY] [IGNORE]
+// [INTO] tbl_name
+// [PARTITION (partition_name [, partition_name] ...)]
+// [(col_name [, col_name] ...)]
+// {VALUES | VALUE} (value_list) [, (value_list)] ...
+// [ON DUPLICATE KEY UPDATE assignment_list]
+// INSERT [LOW_PRIORITY | DELAYED | HIGH_PRIORITY] [IGNORE]
+// [INTO] tbl_name
+// [PARTITION (partition_name [, partition_name] ...)]
+// SET assignment_list
+// [ON DUPLICATE KEY UPDATE assignment_list]
+// INSERT [LOW_PRIORITY | HIGH_PRIORITY] [IGNORE]
+// [INTO] tbl_name
+// [PARTITION (partition_name [, partition_name] ...)]
+// [(col_name [, col_name] ...)]
+// SELECT ...
+// [ON DUPLICATE KEY UPDATE assignment_list]
+// value:
+// {expr | DEFAULT}
+// value_list:
+// value [, value] ...
+// assignment:
+// col_name = value
+// assignment_list:
+// assignment [, assignment] ...
+// INSERT statement with optional PARTITION clause.
+OptInsertRowAlias:
+	/* EMPTY */
+		{
+
+		$$ = (*ast.InsertRowAlias)(nil)
+		}
+	| asKeyword Identifier OptInsertRowAliasColumns
+		{
+		$$ = buildInsertRowAlias(syntaxIdent(yylex, $2, yyS[yypt-1].span), $3, yyVAL.span)
+		}
+	;
+
+OptInsertRowAliasColumns:
+	/* EMPTY */
+		{
+
+		$$ = ([]ast.QualifiedName)(nil)
+		}
+	| '(' ColumnNameList ')'
+		{
+		$$ = $2.([]ast.QualifiedName)
+		}
+	;
+
+OptInto:
+	/* EMPTY */
+
+		{
+
+		}
+	| intoKeyword
+	;
+
+// Expressions & Predicates
 
 // Replace Statements END
 Literal:
@@ -2064,33 +3723,11 @@ Literal:
 		$$ = finalizeStringLiteral(yylex, $1.(*stringLiteralParts))
 		}
 	| charsetIntroducerToken StringLiteral %prec belowStringLiteralPrecedence
-		{
-		// See https://dev.mysql.com/doc/refman/5.7/en/charset-literal.html
-		_, err := charset.GetDefaultCollation($1)
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "Get collation error for charset: %s", $1))
-			return 1
-		}
-		$$ = introduceLiteral(yylex, finalizeStringLiteral(yylex, $2.(*stringLiteralParts)), $1, yyS[yypt-1].span, yyVAL.span)
-		}
+		{ if !buildIntroducedStringLiteral(yylex, $1, $2, yyS[yypt-1].span, yyVAL.span, &$$) { return 1 } }
 	| charsetIntroducerToken hexLiteralToken
-		{
-		_, err := charset.GetDefaultCollation($1)
-		if err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		$$ = introduceLiteral(yylex, binaryLiteral(yylex, pkast.LiteralHex, yyS[yypt].span), $1, yyS[yypt-1].span, yyVAL.span)
-		}
+		{ if !buildIntroducedHexLiteral(yylex, $1, yyS[yypt].span, yyS[yypt-1].span, yyVAL.span, &$$) { return 1 } }
 	| charsetIntroducerToken bitLiteralToken
-		{
-		_, err := charset.GetDefaultCollation($1)
-		if err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		$$ = introduceLiteral(yylex, binaryLiteral(yylex, pkast.LiteralBit, yyS[yypt].span), $1, yyS[yypt-1].span, yyVAL.span)
-		}
+		{ if !buildIntroducedBitLiteral(yylex, $1, yyS[yypt].span, yyS[yypt-1].span, yyVAL.span, &$$) { return 1 } }
 	| hexLiteralToken
 		{
 		$$ = binaryLiteral(yylex, pkast.LiteralHex, yyS[yypt].span)
@@ -2112,479 +3749,6 @@ StringLiteral:
 		}
 	;
 
-AssignmentList:
-	Assignment
-		{
-		$$ = []*ast.Assignment{$1.(*ast.Assignment)}
-		}
-	| AssignmentList ',' Assignment
-		{
-		$$ = append($1.([]*ast.Assignment), $3.(*ast.Assignment))
-		}
-	;
-
-Assignment:
-	ColumnName equalToken ExprOrDefault
-		{
-
-		name := $1.(ast.QualifiedName)
-		assignment := &ast.Assignment{}
-		var qualifiedName ast.QualifiedName = name
-		var sourceSpan loc.Span = name.Span
-
-		ref := &ast.ColumnRef{}
-		ref.BaseColumnRef.Name = qualifiedName
-
-		ref.SetSpan(sourceSpan)
-		assignment.Target = (*ast.ColumnRef)(ref)
-
-		assignment.Expr = $3
-
-		assignment.SetSpan(yyVAL.span)
-		$$ = assignment
-		}
-	;
-
-UpdateStmt:
-	updateKeyword TableOptimizerHintsOpt PriorityOpt IgnoreOpt TableRef setKeyword AssignmentList WhereClauseOpt OrderByClauseOpt LimitClauseOpt ReturningClauseOpt
-		{
-
-		stmt := &ast.UpdateStmt{}
-		stmt.Priority = $3.(mysql.PriorityEnum)
-		stmt.BaseUpdateStmt.Table = dmlRelation($5.(ast.ResultSetNode), yyS[yypt-6].span)
-		stmt.BaseUpdateStmt.Assignments = $7.([]*ast.Assignment)
-		stmt.IgnoreErr = $4.(bool)
-
-		if $2 != nil {
-			stmt.TableHints = $2.([]*ast.OptimizerHint)
-		}
-		if $8 != nil {
-			stmt.Where = $8.(ast.ExprNode)
-		}
-		if $9 != nil {
-			stmt.OrderBy = $9.(*ast.OrderByClause)
-		}
-		if $10 != nil {
-			stmt.Limit = $10.(*ast.Limit)
-		}
-		if $11 != nil {
-			stmt.Returning = $11.(*ast.FieldList)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| updateKeyword TableOptimizerHintsOpt PriorityOpt IgnoreOpt TableRefs setKeyword AssignmentList WhereClauseOpt ReturningClauseOpt
-		{
-
-		stmt := &ast.UpdateStmt{}
-		stmt.Priority = $3.(mysql.PriorityEnum)
-		stmt.BaseUpdateStmt.Table = dmlRelation($5.(ast.ResultSetNode), yyS[yypt-4].span)
-		stmt.BaseUpdateStmt.Assignments = $7.([]*ast.Assignment)
-		stmt.IgnoreErr = $4.(bool)
-
-		if $2 != nil {
-			stmt.TableHints = $2.([]*ast.OptimizerHint)
-		}
-		if $8 != nil {
-			stmt.Where = $8.(ast.ExprNode)
-		}
-		if $9 != nil {
-			stmt.Returning = $9.(*ast.FieldList)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-DeleteStmt:
-	deleteKeyword TableOptimizerHintsOpt PriorityOpt QuickOpt IgnoreOpt fromKeyword TableName PartitionNameListOpt IndexHintListOpt WhereClauseOpt OrderByClauseOpt LimitClauseOpt ReturningClauseOpt
-		{
-
-		tn := $7.(*ast.TableName)
-		tn.PartitionNames = $8.([]lex.Ident)
-		if len(tn.PartitionNames) > 0 {
-			tn.SetSpan(loc.Cover(tn.Span(), yyS[yypt-5].span))
-		}
-		var source ast.ResultSetNode = tn
-		var sourceSpan loc.Span = tn.Span()
-
-		table := &ast.TableSource{}
-		table.BaseTableSource.Source = source
-		table.BaseTableSource.Alias = lex.Ident{Span: loc.InvalidSpan()}
-
-		table.SetSpan(sourceSpan)
-		ts := (*ast.TableSource)(table)
-
-		ts.IndexHints = $9.([]*ast.IndexHint)
-		if len(ts.IndexHints) > 0 {
-			ts.SetSpan(loc.Cover(ts.Span(), yyS[yypt-4].span))
-		}
-		stmt := &ast.DeleteStmt{}
-		stmt.BaseDeleteStmt.Table = ts
-		stmt.Priority = $3.(mysql.PriorityEnum)
-		stmt.Quick = $4.(bool)
-		stmt.IgnoreErr = $5.(bool)
-
-		if $2 != nil {
-			stmt.TableHints = $2.([]*ast.OptimizerHint)
-		}
-		if $10 != nil {
-			stmt.Where = $10.(ast.ExprNode)
-		}
-		if $11 != nil {
-			stmt.OrderBy = $11.(*ast.OrderByClause)
-		}
-		if $12 != nil {
-			stmt.Limit = $12.(*ast.Limit)
-		}
-		if $13 != nil {
-			stmt.Returning = $13.(*ast.FieldList)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| deleteKeyword TableOptimizerHintsOpt PriorityOpt QuickOpt IgnoreOpt TableNameList fromKeyword TableRefs WhereClauseOpt
-		{
-
-		stmt := &ast.DeleteStmt{}
-		stmt.Priority = $3.(mysql.PriorityEnum)
-		stmt.Quick = $4.(bool)
-		stmt.IgnoreErr = $5.(bool)
-		stmt.IsMultiTable = true
-		stmt.BeforeFrom = true
-		stmt.Targets = $6.([]*ast.TableName)
-		stmt.BaseDeleteStmt.Using = dmlRelation($8.(ast.ResultSetNode), yyS[yypt-1].span)
-
-		if $2 != nil {
-			stmt.TableHints = $2.([]*ast.OptimizerHint)
-		}
-		if $9 != nil {
-			stmt.Where = $9.(ast.ExprNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| deleteKeyword TableOptimizerHintsOpt PriorityOpt QuickOpt IgnoreOpt fromKeyword TableNameList usingKeyword TableRefs WhereClauseOpt OrderByClauseOpt LimitClauseOpt
-		{
-
-		stmt := &ast.DeleteStmt{}
-		stmt.Priority = $3.(mysql.PriorityEnum)
-		stmt.Quick = $4.(bool)
-		stmt.IgnoreErr = $5.(bool)
-		stmt.IsMultiTable = true
-		stmt.Targets = $7.([]*ast.TableName)
-		stmt.BaseDeleteStmt.Using = dmlRelation($9.(ast.ResultSetNode), yyS[yypt-3].span)
-
-		if $2 != nil {
-			stmt.TableHints = $2.([]*ast.OptimizerHint)
-		}
-		if $10 != nil {
-			stmt.Where = $10.(ast.ExprNode)
-		}
-		if $11 != nil {
-			stmt.OrderBy = $11.(*ast.OrderByClause)
-		}
-		if $12 != nil {
-			stmt.Limit = $12.(*ast.Limit)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-JSONTableExpr:
-	jsonTableKeyword '(' Expression ',' stringLiteralToken columnsKeyword '(' JSONTableColumnList ')' ')'
-		{
-
-		jsonTable := &ast.JSONTable{}
-		jsonTable.Expr = $3
-		jsonTable.Path = $5
-		jsonTable.Columns = $8.([]*ast.JSONTableColumn)
-		$$ = jsonTable
-
-		$$.(*ast.JSONTable).SetSpan(yyVAL.span)
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-JSONTableColumnList:
-	JSONTableColumn
-		{
-		$$ = []*ast.JSONTableColumn{$1.(*ast.JSONTableColumn)}
-		}
-	| JSONTableColumnList ',' JSONTableColumn
-		{
-		$$ = append($1.([]*ast.JSONTableColumn), $3.(*ast.JSONTableColumn))
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-/* https://mariadb.com/docs/server/reference/sql-functions/special-functions/json-functions/json_table */
-JSONTableColumn:
-	Identifier forKeyword ordinalityKeyword
-		{
-
-		column := &ast.JSONTableColumn{}
-		column.Name = syntaxIdent(yylex, $1, yyS[yypt-2].span)
-		column.Kind = ast.JSONTableColumnOrdinality
-		$$ = column
-
-		$$.(*ast.JSONTableColumn).SetSpan(yyVAL.span)
-		}
-	| Identifier Type JSONTablePath JSONTableBehaviorsOpt
-		{
-
-		column := &ast.JSONTableColumn{}
-		column.Name = syntaxIdent(yylex, $1, yyS[yypt-3].span)
-		column.Kind = ast.JSONTableColumnPath
-		column.Type = $2.(*ast.TypeName)
-		column.Path = $3.(string)
-		column.Behaviors = $4.([]*ast.JSONTableBehavior)
-
-		column.SetSpan(yyVAL.span)
-		$$ = column
-		}
-	| Identifier Type existsKeyword JSONTablePath JSONTableBehaviorsOpt
-		{
-
-		column := &ast.JSONTableColumn{}
-		column.Name = syntaxIdent(yylex, $1, yyS[yypt-4].span)
-		column.Kind = ast.JSONTableColumnExists
-		column.Type = $2.(*ast.TypeName)
-		column.Path = $4.(string)
-		column.Behaviors = $5.([]*ast.JSONTableBehavior)
-
-		column.SetSpan(yyVAL.span)
-		$$ = column
-		}
-	| nestedKeyword JSONTableNestedPath columnsKeyword '(' JSONTableColumnList ')'
-		{
-		column := $2.(*ast.JSONTableColumn)
-		column.Columns = $5.([]*ast.JSONTableColumn)
-		column.SetSpan(yyVAL.span)
-		$$ = column
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-JSONTablePath:
-	pathKeyword stringLiteralToken
-		{
-		$$ = $2
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-JSONTableNestedPath:
-	JSONTablePath
-		{
-
-		column := &ast.JSONTableColumn{}
-		column.Name = lex.Ident{Span: loc.InvalidSpan()}
-		column.Kind = ast.JSONTableColumnNested
-		column.Path = $1.(string)
-		column.PathKeyword = true
-		$$ = column
-		}
-	| stringLiteralToken
-		{
-
-		column := &ast.JSONTableColumn{}
-		column.Name = lex.Ident{Span: loc.InvalidSpan()}
-		column.Kind = ast.JSONTableColumnNested
-		column.Path = $1
-		$$ = column
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-JSONTableBehaviorsOpt:
-	/* EMPTY */
-		{
-		$$ = []*ast.JSONTableBehavior(nil)
-		}
-	| JSONTableOnEmpty
-		{
-		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior)}
-		}
-	| JSONTableOnError
-		{
-		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior)}
-		}
-	| JSONTableOnEmpty JSONTableOnError
-		{
-		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior), $2.(*ast.JSONTableBehavior)}
-		}
-	| JSONTableOnError JSONTableOnEmpty
-		{
-		$$ = []*ast.JSONTableBehavior{$1.(*ast.JSONTableBehavior), $2.(*ast.JSONTableBehavior)}
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-JSONTableOnEmpty:
-	JSONTableBehavior onKeyword emptyKeyword
-		{
-		behavior := $1.(*ast.JSONTableBehavior)
-		behavior.On = ast.JSONTableBehaviorOnEmpty
-		behavior.SetSpan(yyVAL.span)
-		$$ = behavior
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-JSONTableOnError:
-	JSONTableBehavior onKeyword errorKeyword
-		{
-		behavior := $1.(*ast.JSONTableBehavior)
-		behavior.On = ast.JSONTableBehaviorOnError
-		behavior.SetSpan(yyVAL.span)
-		$$ = behavior
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-/* https://mariadb.com/docs/server/reference/sql-functions/special-functions/json-functions/json_table */
-JSONTableBehavior:
-	nullKeyword
-		{
-
-		behavior := &ast.JSONTableBehavior{}
-		behavior.Kind = ast.JSONTableBehaviorNull
-		$$ = behavior
-		}
-	| errorKeyword
-		{
-
-		behavior := &ast.JSONTableBehavior{}
-		behavior.Kind = ast.JSONTableBehaviorError
-		$$ = behavior
-		}
-	| defaultKeyword SignedLiteral
-		{
-
-		behavior := &ast.JSONTableBehavior{}
-		behavior.Kind = ast.JSONTableBehaviorDefault
-		behavior.Value = $2
-		$$ = behavior
-		}
-	;
-
-PartitionNameListOpt:
-	/* EMPTY */
-		{
-		$$ = []lex.Ident{}
-		}
-	| partitionKeyword '(' PartitionNameList ')'
-		{
-		$$ = $3
-		}
-	;
-
-// Table definitions
-// CREATE TABLE statement
-// Example:
-// CREATE TABLE Persons
-// (
-// P_Id int NOT NULL,
-// LastName varchar(255) NOT NULL,
-// FirstName varchar(255),
-// Address varchar(255),
-// City varchar(255),
-// PRIMARY KEY (P_Id)
-// )
-CreateTableStmt:
-	createKeyword OrReplaceOpt TablePersistenceOpt tableKeyword IfNotExistsOpt TableName CreateTableBody
-		{
-		stmt := &ast.CreateTableStmt{}
-		stmt.Table = $6.(*ast.TableName)
-		stmt.Temporary = $3.(bool)
-		stmt.IfNotExists = $5.(bool)
-		stmt.OrReplace = $2.(bool)
-		if parts := $7.(*createTableParts); parts != nil {
-			for _, element := range parts.elements {
-				switch element := element.(type) {
-				case *ast.ColumnDef:
-					stmt.Columns = append(stmt.Columns, element)
-				case *ast.Constraint:
-					stmt.Constraints = append(stmt.Constraints, element)
-				case *ast.PeriodDefinition:
-					stmt.Periods = append(stmt.Periods, element)
-				}
-			}
-			stmt.Query = parts.query
-			stmt.ReferTable = parts.referTable
-			stmt.Options = parts.options
-			stmt.Partition = parts.partition
-			stmt.OnDuplicate = parts.onDuplicate
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-// Shift '(' before choosing a definition, LIKE, or a CTAS query.
-CreateTableBody:
-	CreateTableDefinition CreateTableTail
-		{
-		parts := $2.(*createTableParts)
-		parts.elements = $1.([]ast.Node)
-		$$ = parts
-		}
-	| CreateTableTail
-	| LikeTableWithOrWithoutParen
-		{
-		$$ = &createTableParts{referTable: $1.(*ast.TableName)}
-		}
-	;
-
-CreateTableTail:
-	CreateTableOptionList PartitionOpt DuplicateOpt AsOpt CreateTableSelectOpt
-		{
-		parts := $5.(*createTableParts)
-		parts.options = $1.([]*ast.TableOption)
-		parts.partition, _ = $2.(*ast.PartitionOptions)
-		parts.onDuplicate = $3.(ast.OnDuplicateKeyHandlingType)
-		$$ = parts
-		}
-	| PartitionByClause DuplicateOpt AsOpt CreateTableSelectOpt
-		{
-		parts := $4.(*createTableParts)
-		parts.partition, _ = $1.(*ast.PartitionOptions)
-		parts.onDuplicate = $2.(ast.OnDuplicateKeyHandlingType)
-		$$ = parts
-		}
-	| ignoreKeyword AsOpt CreateTableSelectOpt
-		{
-		parts := $3.(*createTableParts)
-		parts.onDuplicate = ast.OnDuplicateKeyHandlingIgnore
-		$$ = parts
-		}
-	| replaceKeyword AsOpt CreateTableSelectOpt
-		{
-		parts := $3.(*createTableParts)
-		parts.onDuplicate = ast.OnDuplicateKeyHandlingReplace
-		$$ = parts
-		}
-	| asKeyword CreateTableSelectOpt
-		{
-		$$ = $2
-		}
-	| CreateTableSelectOpt
-	;
-
-CollationClauseOpt:
-	/* EMPTY */
-		{
-		$$ = ""
-		}
-	| collateKeyword CollationName
-		{
-		$$ = $2.(string)
-		}
-	;
-
 StringList:
 	stringLiteralToken
 		{
@@ -2596,933 +3760,6 @@ StringList:
 		}
 	;
 
-StringName:
-	stringLiteralToken
-		{
-		$$ = $1
-		}
-	| Identifier
-		{
-		$$ = $1
-		}
-	;
-
-// UPDATE statement
-// See https://dev.mysql.com/doc/refman/5.7/en/update.html
-UseStmt:
-	useKeyword DBName
-		{
-
-		stmt := &ast.UseStmt{}
-		stmt.Database = syntaxIdent(yylex, $2.(string), yyS[yypt].span)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-PurgeStmt:
-	purgeKeyword BinaryOrMaster logsKeyword
-		{
-
-		stmt := &ast.PurgeStmt{}
-		stmt.Binary = $2.(bool)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-BinaryOrMaster:
-	binaryKeyword
-		{
-		$$ = true
-		}
-	| masterKeyword
-		{
-		$$ = false
-		}
-	;
-
-TableElementList:
-	TableElement
-		{
-		if $1 != nil {
-			$$ = []ast.Node{$1.(ast.Node)}
-		} else {
-			$$ = []ast.Node(nil)
-		}
-		}
-	| TableElementList ',' TableElement
-		{
-		if $3 != nil {
-			$$ = append($1.([]ast.Node), $3.(ast.Node))
-		} else {
-			$$ = $1
-		}
-		}
-	;
-
-CreateTableDefinition:
-	'(' TableElementList ')'
-		{
-		$$ = $2
-		}
-	;
-
-TableOption:
-	engineKeyword StringName
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionEngine
-		option.StrValue = $2.(string)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| engineKeyword equalToken StringName
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionEngine
-		option.StrValue = $3.(string)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| DefaultOpt CharsetOrCharacterSet EqOpt CharsetName
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionCharset
-		option.StrValue = charsetName($4.(lex.Ident))
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| DefaultOpt collateKeyword EqOpt CollationName
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionCollate
-		option.StrValue = $4.(string)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| autoIncrementKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionAutoIncrement
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| commentKeyword EqOpt stringLiteralToken
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionComment
-		option.StrValue = $3
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| avgRowLengthKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionAvgRowLength
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| connectionKeyword EqOpt stringLiteralToken
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionConnection
-		option.StrValue = $3
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| checksumKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionCheckSum
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| passwordKeyword EqOpt stringLiteralToken
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionPassword
-		option.StrValue = $3
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| compressionKeyword EqOpt stringLiteralToken
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionCompression
-		option.StrValue = $3
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| keyBlockSizeKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionKeyBlockSize
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| maxRowsKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionMaxRows
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| minRowsKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionMinRows
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| delayKeyWriteKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionDelayKeyWrite
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| RowFormat
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionRowFormat
-		option.UintValue = $1.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| statsPersistentKeyword EqOpt StatsPersistentVal
-		{
-
-		var tp ast.TableOptionType = ast.TableOptionStatsPersistent
-		var value interface{} = $3
-
-		option := &ast.TableOption{}
-		option.Tp = tp
-
-		if text, ok := value.(string); ok {
-			option.StrValue = text
-		} else {
-			option.UintValue = value.(uint64)
-		}
-		$$ = (*ast.TableOption)(option)
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| shardRowIdBitsKeyword EqOpt LengthNum
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionShardRowID
-		option.UintValue = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| packKeysKeyword EqOpt StatsPersistentVal
-		{
-
-		var tp ast.TableOptionType = ast.TableOptionPackKeys
-		var value interface{} = $3
-
-		option := &ast.TableOption{}
-		option.Tp = tp
-
-		if text, ok := value.(string); ok {
-			option.StrValue = text
-		} else {
-			option.UintValue = value.(uint64)
-		}
-		$$ = (*ast.TableOption)(option)
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	;
-
-StatsPersistentVal:
-	defaultKeyword
-		{
-		$$ = "DEFAULT"
-		}
-	| LengthNum
-		{
-		$$ = $1
-		}
-	;
-
-AlterTableOptionListOpt:
-	/* EMPTY */
-		{
-		$$ = []*ast.TableOption{}
-		}
-	| TableOptionList %prec aboveCommaPrecedence
-	;
-
-CreateTableOptionList:
-	TableOptionList %prec belowCommaPrecedence
-	;
-
-TableOptionList:
-	TableOption
-		{
-		$$ = []*ast.TableOption{$1.(*ast.TableOption)}
-		}
-	| TableOptionList TableOption
-		{
-		$$ = append($1.([]*ast.TableOption), $2.(*ast.TableOption))
-		}
-	| TableOptionList ',' TableOption
-		{
-		$$ = append($1.([]*ast.TableOption), $3.(*ast.TableOption))
-		}
-	;
-
-TableElement:
-	ColumnDef
-		{
-		$$ = $1.(*ast.ColumnDef)
-		}
-	| Constraint
-		{
-		$$ = $1.(*ast.Constraint)
-		}
-	| periodKeyword forKeyword Identifier '(' ColumnName ',' ColumnName ')'
-		{
-
-		start, end := $5.(ast.QualifiedName), $7.(ast.QualifiedName)
-		if len(start.Parts) != 1 || len(end.Parts) != 1 {
-			yyAppendErr(yylex, yyErrorf(yylex, "PERIOD FOR requires two unqualified column names"))
-			return 1
-		}
-		period := &ast.PeriodDefinition{}
-		period.Name = syntaxIdent(yylex, $3, yyS[yypt-5].span)
-		period.Start = start
-		period.End = end
-
-		period.SetSpan(yyVAL.span)
-		$$ = period
-		}
-	;
-
-ColumnDef:
-	ColumnName Type ColumnOptionListOpt
-		{
-
-		var name ast.QualifiedName = $1.(ast.QualifiedName)
-		var typ pkast.TypeNode = $2.(*ast.TypeName)
-		var options []*ast.ColumnOption = $3.([]*ast.ColumnOption)
-		var resultSpan loc.Span = yyVAL.span
-
-		columnDef := &ast.ColumnDef{}
-		columnDef.BaseColumnDef.Name = name
-		columnDef.BaseColumnDef.Type = typ
-		columnDef.Options = options
-
-		columnDef.SetSpan(resultSpan)
-		column := (*ast.ColumnDef)(columnDef)
-
-		if !column.Validate() {
-			yyAppendErr(yylex, yyErrorf(yylex, "Invalid column definition"))
-			return 1
-		}
-		$$ = column
-		}
-	| ColumnName serialKeyword ColumnOptionListOpt
-		{
-
-		// SERIAL is an alias for BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE.
-		// Reject options that conflict with SERIAL's implied flags.
-		for _, opt := range $3.([]*ast.ColumnOption) {
-			if opt.Tp == ast.ColumnOptionNull || opt.Tp == ast.ColumnOptionAutoIncrement {
-				yyAppendErr(yylex, yyErrorf(yylex, "Invalid use of SERIAL with a NULL or AUTO_INCREMENT option"))
-				return 1
-			}
-		}
-		tp := newSyntaxType(mysql.TypeLonglong)
-		tp.Unsigned = true
-		tp.SetSpan(yyS[yypt-1].span)
-		notNull := &ast.ColumnOption{}
-		notNull.Tp = ast.ColumnOptionNotNull
-		autoIncrement := &ast.ColumnOption{}
-		autoIncrement.Tp = ast.ColumnOptionAutoIncrement
-		unique := &ast.ColumnOption{}
-		unique.Tp = ast.ColumnOptionUniqKey
-		options := []*ast.ColumnOption{notNull, autoIncrement, unique}
-		var name ast.QualifiedName = $1.(ast.QualifiedName)
-		var typ pkast.TypeNode = tp
-		var combinedOptions []*ast.ColumnOption = append(options, $3.([]*ast.ColumnOption)...)
-		var resultSpan loc.Span = yyVAL.span
-
-		columnDef := &ast.ColumnDef{}
-		columnDef.BaseColumnDef.Name = name
-		columnDef.BaseColumnDef.Type = typ
-		columnDef.Options = combinedOptions
-
-		columnDef.SetSpan(resultSpan)
-		column := (*ast.ColumnDef)(columnDef)
-
-		if !column.Validate() {
-			yyAppendErr(yylex, yyErrorf(yylex, "Invalid column definition"))
-			return 1
-		}
-		$$ = column
-
-		}
-	;
-
-ColumnName:
-	Identifier
-		{
-		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-		}
-	| windowKeyword
-		{
-		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-		}
-	| rankKeyword
-		{
-		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-		}
-	| Identifier '.' Identifier
-		{
-		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span))
-		}
-	| Identifier '.' Identifier '.' Identifier
-		{
-		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-4].span), syntaxIdent(yylex, $3, yyS[yypt-2].span), syntaxIdent(yylex, $5, yyS[yypt].span))
-		}
-	;
-
-ColumnNameList:
-	ColumnName
-		{
-		$$ = []ast.QualifiedName{$1.(ast.QualifiedName)}
-		}
-	| ColumnNameList ',' ColumnName
-		{
-		$$ = append($1.([]ast.QualifiedName), $3.(ast.QualifiedName))
-		}
-	;
-
-ColumnNameListOpt:
-	/* EMPTY */
-		{
-		$$ = []ast.QualifiedName{}
-		}
-	| ColumnNameList
-		{
-		$$ = $1.([]ast.QualifiedName)
-		}
-	;
-
-ColumnNameOrUserVariableListOpt:
-	/* EMPTY */
-		{
-		$$ = []*ast.ColumnNameOrUserVar{}
-		}
-	| ColumnNameOrUserVariableList
-		{
-		$$ = $1.([]*ast.ColumnNameOrUserVar)
-		}
-	;
-
-ColumnNameOrUserVariableList:
-	ColumnNameOrUserVariable
-		{
-		$$ = []*ast.ColumnNameOrUserVar{$1.(*ast.ColumnNameOrUserVar)}
-		}
-	| ColumnNameOrUserVariableList ',' ColumnNameOrUserVariable
-		{
-		$$ = append($1.([]*ast.ColumnNameOrUserVar), $3.(*ast.ColumnNameOrUserVar))
-		}
-	;
-
-ColumnNameOrUserVariable:
-	ColumnName
-		{
-
-		columnNameOrUserVar := &ast.ColumnNameOrUserVar{}
-		columnNameOrUserVar.ColumnName = namePointer($1.(ast.QualifiedName))
-		$$ = columnNameOrUserVar
-		}
-	| UserVariable
-		{
-
-		columnNameOrUserVar := &ast.ColumnNameOrUserVar{}
-		columnNameOrUserVar.UserVar = $1.(*ast.VariableExpr)
-		$$ = columnNameOrUserVar
-		}
-	;
-
-ParenthesizedColumnNameOrUserVariableListOpt:
-	/* EMPTY */
-		{
-		$$ = []*ast.ColumnNameOrUserVar{}
-		}
-	| '(' ColumnNameOrUserVariableListOpt ')'
-		{
-		$$ = $2.([]*ast.ColumnNameOrUserVar)
-		}
-	;
-
-/* EMPTY */
-PrimaryOpt:
-	/* EMPTY */
-		{
-
-		}
-	| primaryKeyword
-	;
-
-ColumnOption:
-	notKeyword nullKeyword
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionNotNull
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| nullKeyword
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionNull
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| autoIncrementKeyword
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionAutoIncrement
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| PrimaryOpt keyKeyword
-		{
-
-		// KEY is normally a synonym for INDEX. The key attribute PRIMARY KEY
-		// can also be specified as just KEY when given in a column definition.
-		// See http://dev.mysql.com/doc/refman/5.7/en/create-table.html
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionPrimaryKey
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| uniqueKeyword %prec belowKeyPrecedence
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionUniqKey
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| uniqueKeyword keyKeyword
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionUniqKey
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| defaultKeyword DefaultValueExpr
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionDefaultValue
-		option.Expr = $2
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| onKeyword updateKeyword CurrentTimeFunction
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionOnUpdate
-		option.Expr = $3
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| commentKeyword stringLiteralToken
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionComment
-		option.Expr = stringLiteral(yylex, $2, yyS[yypt].span)
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| checkKeyword '(' Expression ')'
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionCheck
-		option.Expr = $3
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| GeneratedAlwaysOpt asKeyword '(' Expression ')' GeneratedColumnStorageOpt
-		{
-
-		startOffset := yyGetParser(yylex).startOffset(&yyS[yypt-2])
-		endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-		expr := $4
-		expr.SetText(yyGetParser(yylex).src[startOffset:endOffset])
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionGenerated
-		option.Expr = expr
-		option.Stored = $6.(bool)
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| ReferDef
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionReference
-		option.Refer = $1.(*ast.ReferenceDef)
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| collateKeyword CollationName
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionCollate
-		option.StrValue = $2.(string)
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| visibleKeyword
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionVisible
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| invisibleKeyword
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionInvisible
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	| sridKeyword LengthNum
-		{
-
-		option := &ast.ColumnOption{}
-		option.Tp = ast.ColumnOptionSRID
-		option.Expr = numericLiteral(yylex, $2, yyS[yypt].span)
-		$$ = option
-
-		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
-		}
-	;
-
-GeneratedAlwaysOpt:
-	/* EMPTY */
-	| generatedKeyword alwaysKeyword
-	;
-
-/* EMPTY */
-GeneratedColumnStorageOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| virtualKeyword
-		{
-		$$ = false
-		}
-	| storedKeyword
-		{
-		$$ = true
-		}
-	;
-
-ColumnOptionList:
-	ColumnOption
-		{
-		$$ = []*ast.ColumnOption{$1.(*ast.ColumnOption)}
-		}
-	| ColumnOptionList ColumnOption
-		{
-		$$ = append($1.([]*ast.ColumnOption), $2.(*ast.ColumnOption))
-		}
-	;
-
-ColumnOptionListOpt:
-	/* EMPTY */
-		{
-		$$ = []*ast.ColumnOption{}
-		}
-	| ColumnOptionList
-		{
-		$$ = $1.([]*ast.ColumnOption)
-		}
-	;
-
-ConstraintElem:
-	primaryKeyword keyKeyword IndexNameOpt IndexTypeOpt '(' IndexColNameList ')' IndexOptionListOpt
-		{
-
-		constraint := &ast.Constraint{}
-		constraint.Tp = ast.ConstraintPrimaryKey
-		constraint.BaseConstraint.Keys = $6.([]pkast.IndexKeyPartNode)
-		constraint.IndexName = $3.(lex.Ident)
-
-		if $8 != nil {
-			constraint.Option = $8.(*ast.IndexOption)
-		}
-		if $4 != nil {
-			if constraint.Option == nil {
-				constraint.Option = &ast.IndexOption{}
-			}
-			constraint.Option.Tp = $4.(model.IndexType)
-		}
-		$$ = constraint
-		}
-	| fulltextKeyword KeyOrIndexOpt IndexNameOpt '(' IndexColNameList ')' IndexOptionListOpt
-		{
-
-		constraint := &ast.Constraint{}
-		constraint.Tp = ast.ConstraintFulltext
-		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
-		constraint.IndexName = $3.(lex.Ident)
-
-		if $7 != nil {
-			constraint.Option = $7.(*ast.IndexOption)
-		}
-		$$ = constraint
-		}
-	| spatialKeyword KeyOrIndexOpt IndexNameOpt '(' IndexColNameList ')' IndexOptionListOpt
-		{
-
-		constraint := &ast.Constraint{}
-		constraint.Tp = ast.ConstraintSpatial
-		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
-		constraint.IndexName = $3.(lex.Ident)
-
-		if $7 != nil {
-			constraint.Option = $7.(*ast.IndexOption)
-		}
-		$$ = constraint
-		}
-	| KeyOrIndex IndexNameOpt IndexTypeOpt '(' IndexKeyPartList ')' IndexOptionListOpt
-		{
-
-		constraint := &ast.Constraint{}
-		constraint.Tp = ast.ConstraintIndex
-		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
-		constraint.IndexName = $2.(lex.Ident)
-
-		if $7 != nil {
-			constraint.Option = $7.(*ast.IndexOption)
-		}
-		if $3 != nil {
-			if constraint.Option == nil {
-				constraint.Option = &ast.IndexOption{}
-			}
-			constraint.Option.Tp = $3.(model.IndexType)
-		}
-		$$ = constraint
-		}
-	| uniqueKeyword KeyOrIndexOpt IndexNameOpt IndexTypeOpt '(' IndexKeyPartList ')' IndexOptionListOpt
-		{
-
-		constraint := &ast.Constraint{}
-		constraint.Tp = ast.ConstraintUniq
-		constraint.BaseConstraint.Keys = $6.([]pkast.IndexKeyPartNode)
-		constraint.IndexName = $3.(lex.Ident)
-
-		if $8 != nil {
-			constraint.Option = $8.(*ast.IndexOption)
-		}
-		if $4 != nil {
-			if constraint.Option == nil {
-				constraint.Option = &ast.IndexOption{}
-			}
-			constraint.Option.Tp = $4.(model.IndexType)
-		}
-		$$ = constraint
-		}
-	| foreignKeyword keyKeyword IndexNameOpt '(' IndexColNameList ')' ReferDef
-		{
-
-		constraint := &ast.Constraint{}
-		constraint.Tp = ast.ConstraintForeignKey
-		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
-		constraint.BaseConstraint.Refer = $7.(*ast.ReferenceDef)
-		constraint.IndexName = $3.(lex.Ident)
-		$$ = constraint
-		}
-	| checkKeyword '(' Expression ')'
-		{
-
-		$3.SetSpan(yyS[yypt-1].span)
-		constraint := &ast.Constraint{}
-		constraint.Tp = ast.ConstraintCheck
-		constraint.BaseConstraint.Expr = $3.(ast.ExprNode)
-		$$ = constraint
-		}
-	;
-
-ReferDef:
-	referencesKeyword TableName '(' IndexColNameList ')' ReferentialActionsOpt
-		{
-		referenceDef := $6.(*ast.ReferenceDef)
-		referenceDef.Table = $2.(*ast.TableName)
-		referenceDef.Columns = $4.([]pkast.IndexKeyPartNode)
-		referenceDef.SetSpan(yyVAL.span)
-		$$ = referenceDef
-		}
-	;
-
-ReferentialActionsOpt:
-	%prec belowOnPrecedence
-		{
-
-		referenceDef := &ast.ReferenceDef{}
-		referenceDef.OnDelete = &ast.OnDeleteOpt{}
-		referenceDef.OnUpdate = &ast.OnUpdateOpt{}
-		$$ = referenceDef
-		}
-	| onKeyword deleteKeyword ReferentialAction OnUpdateOpt
-		{
-
-		onDelete := &ast.OnDeleteOpt{}
-		onDelete.ReferOpt = $3.(ast.ReferOptionType)
-
-		onDelete.SetSpan(loc.Cover(yyS[yypt-3].span, yyS[yypt-1].span))
-		referenceDef := &ast.ReferenceDef{}
-		referenceDef.OnDelete = onDelete
-		referenceDef.OnUpdate = $4.(*ast.OnUpdateOpt)
-		$$ = referenceDef
-		}
-	| onKeyword updateKeyword ReferentialAction OnDeleteOpt
-		{
-
-		onUpdate := &ast.OnUpdateOpt{}
-		onUpdate.ReferOpt = $3.(ast.ReferOptionType)
-
-		onUpdate.SetSpan(loc.Cover(yyS[yypt-3].span, yyS[yypt-1].span))
-		referenceDef := &ast.ReferenceDef{}
-		referenceDef.OnDelete = $4.(*ast.OnDeleteOpt)
-		referenceDef.OnUpdate = onUpdate
-		$$ = referenceDef
-		}
-	;
-
-OnDeleteOpt:
-	%prec belowOnPrecedence
-		{
-		$$ = &ast.OnDeleteOpt{}
-		}
-	| onKeyword deleteKeyword ReferentialAction
-		{
-
-		onDelete := &ast.OnDeleteOpt{}
-		onDelete.ReferOpt = $3.(ast.ReferOptionType)
-
-		onDelete.SetSpan(yyVAL.span)
-		$$ = onDelete
-		}
-	;
-
-OnUpdateOpt:
-	%prec belowOnPrecedence
-		{
-		$$ = &ast.OnUpdateOpt{}
-		}
-	| onKeyword updateKeyword ReferentialAction
-		{
-
-		onUpdate := &ast.OnUpdateOpt{}
-		onUpdate.ReferOpt = $3.(ast.ReferOptionType)
-
-		onUpdate.SetSpan(yyVAL.span)
-		$$ = onUpdate
-		}
-	;
-
-ReferentialAction:
-	restrictKeyword
-		{
-		$$ = ast.ReferOptionRestrict
-		}
-	| cascadeKeyword
-		{
-		$$ = ast.ReferOptionCascade
-		}
-	| setKeyword nullKeyword
-		{
-		$$ = ast.ReferOptionSetNull
-		}
-	| noKeyword actionKeyword
-		{
-		$$ = ast.ReferOptionNoAction
-		}
-	;
-
 // MySQL expression defaults require parentheses; MariaDB also accepts bare
 // functions, column references, and variables. Bare arithmetic is not allowed.
 DefaultValueExpr:
@@ -3531,17 +3768,10 @@ DefaultValueExpr:
 	| FunctionCallGeneric
 	| FunctionCallNonKeyword
 	| ColumnRef
-		{
-		expr := $1.(*ast.ColumnRef)
-		if len(expr.Name.Parts) == 1 && strings.EqualFold(expr.Name.Parts[0].Name, "now") {
-			yyAppendErr(yylex, yyErrorf(yylex, "DEFAULT NOW requires parentheses"))
-			return 1
-		}
-		$$ = expr
-		}
+		{ if !buildDefaultColumnValue(yylex, $1, &$$) { return 1 } }
 	| Variable
-	| SumExpr
-	| SpatialFunctionName '(' ExpressionListOpt ')'
+	| AggregateExpr
+	| SpatialFunctionName '(' OptExprList ')'
 		{
 
 		expr := &ast.FuncCallExpr{}
@@ -3551,7 +3781,7 @@ DefaultValueExpr:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| '(' Expression ')'
+	| '(' Expr ')'
 		{
 
 		expr := &ast.ParenthesesExpr{}
@@ -3559,7 +3789,7 @@ DefaultValueExpr:
 		$$ = expr
 		}
 	| SubSelect
-	| castKeyword '(' Expression asKeyword CastType ')'
+	| castKeyword '(' Expr asKeyword CastType ')'
 		{
 
 		expr := &ast.FuncCastExpr{}
@@ -3568,7 +3798,7 @@ DefaultValueExpr:
 		expr.FunctionType = ast.CastFunction
 		$$ = expr
 		}
-	| castFunction '(' Expression asKeyword CastType ')'
+	| castFunction '(' Expr asKeyword CastType ')'
 		{
 
 		expr := &ast.FuncCastExpr{}
@@ -3669,19 +3899,3656 @@ NumLiteral:
 		}
 	;
 
-ColumnList:
-	Identifier
+LengthNum:
+	NUM
 		{
-		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
-		}
-	| ColumnList ',' Identifier
-		{
-		$$ = append($1.([]lex.Ident), syntaxIdent(yylex, $3, yyS[yypt].span))
+		$$ = getUint64FromNUM($1)
 		}
 	;
 
-ViewCheckOptionOpt:
+NUM:
+	integerLiteralToken
+	;
+
+HashString:
+	stringLiteralToken
+		{
+		$$ = $1
+		}
+	;
+
+BitExpr:
+	BitExpr '|' BitExpr
+		{
+
+		var op opcode.Op = opcode.Or
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr '&' BitExpr
+		{
+
+		var op opcode.Op = opcode.And
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr shiftLeftToken BitExpr
+		{
+
+		var op opcode.Op = opcode.LeftShift
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr shiftRightToken BitExpr
+		{
+
+		var op opcode.Op = opcode.RightShift
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr '+' BitExpr
+		{
+
+		var op opcode.Op = opcode.Plus
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr '-' BitExpr
+		{
+
+		var op opcode.Op = opcode.Minus
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr '+' intervalKeyword Expr TimeUnit %prec '+'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, "DATE_ADD", loc.InvalidSpan())
+		expr.BaseCallExpr.Args = []ast.ExprNode{
+			$1,
+			$4,
+		}
+		expr.Unit = syntaxIdent(yylex, $5, yyS[yypt].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| BitExpr '-' intervalKeyword Expr TimeUnit %prec '+'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, "DATE_SUB", loc.InvalidSpan())
+		expr.BaseCallExpr.Args = []ast.ExprNode{
+			$1,
+			$4,
+		}
+		expr.Unit = syntaxIdent(yylex, $5, yyS[yypt].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| BitExpr '*' BitExpr
+		{
+
+		var op opcode.Op = opcode.Mul
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr '/' BitExpr
+		{
+
+		var op opcode.Op = opcode.Div
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr '%' BitExpr
+		{
+
+		var op opcode.Op = opcode.Mod
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr divKeyword BitExpr
+		{
+
+		var op opcode.Op = opcode.IntDiv
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr modKeyword BitExpr
+		{
+
+		var op opcode.Op = opcode.Mod
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BitExpr '^' BitExpr
+		{
+
+		var op opcode.Op = opcode.Xor
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| SimpleExpr %prec emptyPrecedence
+	;
+
+LimitOption:
+	LengthNum
+		{
+		$$ = numericLiteral(yylex, $1, yyS[yypt].span)
+		}
+	| parameterToken
+		{
+		$$ = yyGetParser(yylex).newParamMarkerExpr(yyS[yypt].span)
+		}
+	;
+
+Variable:
+	SystemVariable
+	| UserVariable
+	;
+
+SystemVariable:
+	doubleAtIdentifierToken
+		{
+
+		target := syntaxSystemVariableTarget(yylex, $1, yyS[yypt].span)
+		expr := &ast.VariableExpr{}
+		expr.Target = target
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+UserVariable:
+	singleAtIdentifierToken
+		{
+
+		expr := &ast.VariableExpr{}
+		expr.Target = syntaxAtVariableTarget(yylex, $1, yyS[yypt].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+// Expressions
+Expr:
+	singleAtIdentifierToken assignmentToken Expr
+		{
+
+		expr := &ast.VariableExpr{}
+		expr.Target = syntaxAtVariableTarget(yylex, $1, yyS[yypt-2].span)
+		expr.Value = $3
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| Expr LogOr Expr %prec concatenationToken
+		{
+
+		var op opcode.Op = opcode.LogicOr
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| Expr xorKeyword Expr
+		{
+
+		var op opcode.Op = opcode.LogicXor
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| Expr LogAnd Expr %prec logicalAndToken
+		{
+
+		var op opcode.Op = opcode.LogicAnd
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| notKeyword Expr
+		{
+
+		existsSubqueryExpr, ok := $2.(*ast.ExistsSubqueryExpr)
+		if ok {
+			existsSubqueryExpr.Not = true
+			$$ = $2
+		} else {
+			expr := &ast.UnaryOperationExpr{}
+			expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Not)
+			expr.BaseUnaryExpr.Expr = $2
+			$$ = expr
+
+		}
+		$$.SetSpan(yyVAL.span)
+		}
+	| BooleanPrimaryExpr IsOrNotOp trueKeyword %prec isKeyword
+		{
+
+		var operand ast.ExprNode = $1
+		var not bool = !$2.(bool)
+		var truth int64 = 1
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.IsTruthExpr{}
+		expr.Expr = operand
+		expr.Not = not
+		expr.True = truth
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.IsTruthExpr)(expr)
+		}
+	| BooleanPrimaryExpr IsOrNotOp falseKeyword %prec isKeyword
+		{
+
+		var operand ast.ExprNode = $1
+		var not bool = !$2.(bool)
+		var truth int64 = 0
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.IsTruthExpr{}
+		expr.Expr = operand
+		expr.Not = not
+		expr.True = truth
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.IsTruthExpr)(expr)
+		}
+	| BooleanPrimaryExpr IsOrNotOp unknownKeyword %prec isKeyword
+		{
+
+		/* https://dev.mysql.com/doc/refman/5.7/en/comparison-operators.html#operator_is */
+		var operand ast.ExprNode = $1
+		var not bool = !$2.(bool)
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.IsNullExpr{}
+		expr.Expr = operand
+		expr.Not = not
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.IsNullExpr)(expr)
+		}
+	/* https://mariadb.com/docs/server/reference/sql-structure/operators/comparison-operators/is-json */
+	| BooleanPrimaryExpr IsOrNotOp jsonKeyword OptIsJSONType OptIsJSONUniqueKeys %prec isKeyword
+		{
+
+		expr := &ast.IsJSONExpr{}
+		expr.Expr = $1
+		expr.Not = !$2.(bool)
+		expr.Type = $4
+		expr.UniqueKeys = $5
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| BooleanPrimaryExpr %prec emptyPrecedence
+	;
+
+/* MariaDB 12.3: https://mariadb.com/docs/server/reference/sql-structure/operators/comparison-operators/is-json */
+OptIsJSONType:
 	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = ""
+		}
+	| valueKeyword
+		{
+		$$ = "VALUE"
+		}
+	| arrayKeyword
+		{
+		$$ = "ARRAY"
+		}
+	| objectKeyword
+		{
+		$$ = "OBJECT"
+		}
+	| scalarKeyword
+		{
+		$$ = "SCALAR"
+		}
+	;
+
+/* MariaDB 12.3: https://mariadb.com/docs/server/reference/sql-structure/operators/comparison-operators/is-json */
+OptIsJSONUniqueKeys:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = ""
+		}
+	| withKeyword uniqueKeyword
+		{
+		$$ = "WITH UNIQUE KEYS"
+		}
+	| withKeyword uniqueKeyword keysKeyword
+		{
+		$$ = "WITH UNIQUE KEYS"
+		}
+	| withoutKeyword uniqueKeyword
+		{
+		$$ = "WITHOUT UNIQUE KEYS"
+		}
+	| withoutKeyword uniqueKeyword keysKeyword
+		{
+		$$ = "WITHOUT UNIQUE KEYS"
+		}
+	;
+
+MaxValueOrExpression:
+	maxvalueKeyword
+		{
+		$$ = &ast.MaxValueExpr{}
+		$$.SetSpan(yyVAL.span)
+		}
+	| Expr
+		{
+		$$ = $1
+		}
+	;
+
+LogOr:
+	logicalOrToken
+	| orKeyword
+	;
+
+LogAnd:
+	logicalAndToken
+	| andKeyword
+	;
+
+WhenClauseList:
+	WhenClause
+		{
+		$$ = []*ast.WhenClause{$1.(*ast.WhenClause)}
+		}
+	| WhenClauseList WhenClause
+		{
+		$$ = append($1.([]*ast.WhenClause), $2.(*ast.WhenClause))
+		}
+	;
+
+WhenClause:
+	whenKeyword Expr thenKeyword Expr
+		{
+
+		whenClause := &ast.WhenClause{}
+		whenClause.Expr = $2
+		whenClause.Result = $4
+		$$ = whenClause
+
+		$$.(*ast.WhenClause).SetSpan(yyVAL.span)
+		}
+	;
+
+OptElse:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| elseKeyword Expr
+		{
+		$$ = $2
+		}
+	;
+
+WindowFuncCall:
+	rowNumberKeyword '(' ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.Spec = *($4.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| rankKeyword '(' ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.Spec = *($4.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| denseRankKeyword '(' ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.Spec = *($4.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| cumeDistKeyword '(' ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.Spec = *($4.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| percentRankKeyword '(' ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.Spec = *($4.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| ntileKeyword '(' Expr ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+		expr.Spec = *($5.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| leadKeyword '(' Expr OptLeadLagOffsetAndDefault ')' OptNullTreatment OverClause
+		{
+
+		args := []ast.ExprNode{$3}
+		if $4 != nil {
+			args = append(args, $4.([]ast.ExprNode)...)
+		}
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-6].span)
+		expr.BaseCallExpr.Args = args
+		expr.IgnoreNull = $6.(bool)
+		expr.Spec = *($7.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| lagKeyword '(' Expr OptLeadLagOffsetAndDefault ')' OptNullTreatment OverClause
+		{
+
+		args := []ast.ExprNode{$3}
+		if $4 != nil {
+			args = append(args, $4.([]ast.ExprNode)...)
+		}
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-6].span)
+		expr.BaseCallExpr.Args = args
+		expr.IgnoreNull = $6.(bool)
+		expr.Spec = *($7.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| firstValueKeyword '(' Expr ')' OptNullTreatment OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+		expr.IgnoreNull = $5.(bool)
+		expr.Spec = *($6.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| lastValueKeyword '(' Expr ')' OptLastValueSuffix
+		{
+
+		if window, ok := $5.(*lastValueWindow); ok {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			expr.IgnoreNull = window.ignoreNull
+			expr.Spec = window.spec
+			$$ = expr
+
+		} else {
+			// MariaDB scalar LAST_VALUE without OVER: evaluates all arguments and returns the last.
+			expr := &ast.FuncCallExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| lastValueKeyword '(' Expr ',' ExprList ')'
+		{
+
+		// MariaDB scalar LAST_VALUE without OVER: evaluates all arguments and returns the last.
+		args := append([]ast.ExprNode{$3}, $5...)
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = args
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| nthValueKeyword '(' Expr ',' Expr ')' OptFromFirstLast OptNullTreatment OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-8].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
+		expr.FromLast = $7.(bool)
+		expr.IgnoreNull = $8.(bool)
+		expr.Spec = *($9.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	;
+
+OptLeadLagOffsetAndDefault:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| ',' Expr OptLeadLagDefault
+		{
+		args := []ast.ExprNode{$2}
+		if $3 != nil {
+			args = append(args, $3.(ast.ExprNode))
+		}
+		$$ = args
+		}
+	;
+
+OptLeadLagDefault:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| ',' Expr
+		{
+		$$ = $2
+		}
+	;
+
+OptNullTreatment:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| respectNullsToken
+		{
+		$$ = false
+		}
+	| ignoreNullsToken
+		{
+		$$ = true
+		}
+	;
+
+/* LAST_VALUE is a window function in MySQL and MariaDB and a scalar information
+   function in MariaDB. The suffix keeps both spellings in one production so the
+   parser stays free of shift/reduce conflicts. */
+OptLastValueSuffix:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| OverClause
+		{
+		$$ = &lastValueWindow{spec: *($1.(*ast.WindowSpec))}
+		}
+	| respectNullsToken OverClause
+		{
+		$$ = &lastValueWindow{spec: *($2.(*ast.WindowSpec))}
+		}
+	| ignoreNullsToken OverClause
+		{
+		$$ = &lastValueWindow{spec: *($2.(*ast.WindowSpec)), ignoreNull: true}
+		}
+	;
+
+OptFromFirstLast:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| fromKeyword firstKeyword
+		{
+		$$ = false
+		}
+	| fromKeyword lastKeyword
+		{
+		$$ = true
+		}
+	;
+
+ColumnRef:
+	Identifier
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.ColumnRef{}
+		expr.BaseColumnRef.Name = name
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.ColumnRef)(expr)
+		}
+	| windowKeyword
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.ColumnRef{}
+		expr.BaseColumnRef.Name = name
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.ColumnRef)(expr)
+		}
+	| rankKeyword %prec emptyPrecedence
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.ColumnRef{}
+		expr.BaseColumnRef.Name = name
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.ColumnRef)(expr)
+		}
+	| Identifier '.' Identifier
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span))
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.ColumnRef{}
+		expr.BaseColumnRef.Name = name
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.ColumnRef)(expr)
+		}
+	| '.' Identifier '.' Identifier
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $2, yyS[yypt-2].span), syntaxIdent(yylex, $4, yyS[yypt].span))
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.ColumnRef{}
+		expr.BaseColumnRef.Name = name
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.ColumnRef)(expr)
+		}
+	| Identifier '.' Identifier '.' Identifier
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-4].span), syntaxIdent(yylex, $3, yyS[yypt-2].span), syntaxIdent(yylex, $5, yyS[yypt].span))
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.ColumnRef{}
+		expr.BaseColumnRef.Name = name
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.ColumnRef)(expr)
+		}
+	;
+
+SimpleExpr:
+	ColumnRef
+	| FunctionCallKeyword
+	| FunctionCallNonKeyword
+	| FunctionCallGeneric
+	| intervalKeyword Expr TimeUnit '+' Expr %prec intervalKeyword
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, "DATE_ADD", loc.InvalidSpan())
+		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $2}
+		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-3].span)
+		expr.IntervalFirst = true
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| cubeKeyword '(' OptExprList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| rollupKeyword '(' OptExprList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| SimpleExpr collateKeyword StringName %prec unaryMinusPrecedence
+		{
+
+		expr := &ast.CollateExpr{}
+		expr.Expr = $1
+		expr.Collation = $3.(string)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| WindowFuncCall
+		{
+		$$ = $1.(ast.ExprNode)
+		}
+	/* https://dev.mysql.com/doc/refman/8.0/en/fulltext-search.html */
+	| matchKeyword '(' ColumnNameList ')' againstKeyword '(' BitExpr OptMatchAgainst ')'
+		{
+
+		expr := &ast.MatchAgainst{}
+		expr.Columns = $3.([]ast.QualifiedName)
+		expr.Expr = $7
+
+		switch $8.(int) {
+		case 1:
+			expr.Modifier = ast.MatchAgainstBoolean
+		case 2:
+			expr.QueryExpansion = true
+		}
+		$$ = expr
+		expr.SetSpan(yyVAL.span)
+		}
+	| Literal
+	| parameterToken
+		{
+		$$ = yyGetParser(yylex).newParamMarkerExpr(yyS[yypt].span)
+		}
+	| Variable
+	| AggregateExpr
+	| '!' SimpleExpr %prec unaryMinusPrecedence
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Not)
+		expr.BaseUnaryExpr.Expr = $2
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| '~' SimpleExpr %prec unaryMinusPrecedence
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.BitNeg)
+		expr.BaseUnaryExpr.Expr = $2
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| '-' SimpleExpr %prec unaryMinusPrecedence
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Minus)
+		expr.BaseUnaryExpr.Expr = $2
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| '+' SimpleExpr %prec unaryMinusPrecedence
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Plus)
+		expr.BaseUnaryExpr.Expr = $2
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| SimpleExpr concatenationToken SimpleExpr
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.Concat, loc.InvalidSpan())
+		expr.BaseCallExpr.Args = []ast.ExprNode{$1, $3}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| highPrecedenceNotToken SimpleExpr %prec unaryMinusPrecedence
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Not)
+		expr.BaseUnaryExpr.Expr = $2
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| SubSelect %prec emptyPrecedence /* Complete nested query parentheses before treating the subquery as a scalar. */
+	| '(' Expr ')'
+		{
+
+		startOffset := yyGetParser(yylex).startOffset(&yyS[yypt-1])
+		endOffset := yyGetParser(yylex).endOffset(yyS[yypt].offset)
+		innerExpr := $2
+		innerExpr.SetText(yyGetParser(yylex).src[startOffset:endOffset])
+		expr := &ast.ParenthesesExpr{}
+		expr.Expr = innerExpr
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| '(' ExprList ',' Expr ')'
+		{
+
+		values := append($2, $4)
+		expr := &ast.RowExpr{}
+		expr.BaseRowExpr.Items = values
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| rowKeyword '(' ExprList ',' Expr ')'
+		{
+
+		values := append($3, $5)
+		expr := &ast.RowExpr{}
+		expr.BaseRowExpr.Items = values
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| existsKeyword SubSelect
+		{
+
+		sq := $2.(*ast.SubqueryExpr)
+		expr := &ast.ExistsSubqueryExpr{}
+		expr.Sel = sq
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| binaryKeyword SimpleExpr %prec unaryMinusPrecedence
+		{
+
+		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#operator_binary
+		expr := &ast.FuncCastExpr{}
+		expr.Expr = $2
+		expr.Type = syntaxTypeNode(yylex, ast.NewTypeName("BINARY"), yyS[yypt-1].span)
+		expr.FunctionType = ast.CastBinaryOperator
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| castFunction '(' Expr asKeyword CastType ')'
+		{
+
+		/* See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_cast */
+		expr := &ast.FuncCastExpr{}
+		expr.Expr = $3
+		expr.Type = syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span)
+		expr.FunctionType = ast.CastFunction
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| castFunction '(' Expr CastTimeZone asKeyword CastDatetimeType ')'
+		{
+
+		/* AT TIME ZONE / AT LOCAL may only target DATETIME[(fsp)]. */
+		expr := &ast.FuncCastExpr{}
+		expr.Expr = $3
+		expr.Type = syntaxTypeNode(yylex, $6.(*ast.TypeName), yyS[yypt-1].span)
+		expr.FunctionType = ast.CastFunction
+		expr.TimeZone = $4.(*ast.CastTimeZone)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| caseKeyword OptExpr WhenClauseList OptElse endKeyword
+		{
+
+		expr := &ast.CaseExpr{}
+		expr.WhenClauses = $3.([]*ast.WhenClause)
+
+		if $2 != nil {
+			expr.Value = $2
+		}
+		if $4 != nil {
+			expr.ElseClause = $4.(ast.ExprNode)
+		}
+		expr.SetSpan(yyVAL.span)
+		$$ = expr
+		}
+	| convertKeyword '(' Expr ',' CastType ')'
+		{
+
+		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
+		expr := &ast.FuncCastExpr{}
+		expr.Expr = $3
+		expr.Type = syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span)
+		expr.FunctionType = ast.CastConvertFunction
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| convertKeyword '(' Expr usingKeyword CharsetName ')'
+		{
+
+		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
+		charset := syntaxIdentFromParts(yylex, $5, yyS[yypt-1].nameSpan)
+		charset.Name = charsetName(charset)
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+		expr.Charset = charset
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| defaultKeyword '(' ColumnRef ')'
+		{
+
+		expr := &ast.DefaultExpr{}
+		expr.Name = $3.(*ast.ColumnRef).Name
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| valuesKeyword '(' ColumnRef ')' %prec belowInsertValuesPrecedence
+		{
+
+		expr := &ast.ValuesExpr{}
+		expr.Column = $3.(*ast.ColumnRef)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| valueKeyword '(' ColumnRef ')'
+		{
+
+		expr := &ast.ValuesExpr{}
+		expr.Column = $3.(*ast.ColumnRef)
+		expr.Singular = true
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| ColumnRef jsonExtractToken stringLiteralToken
+		{
+
+		pathLiteral := stringLiteral(yylex, $3, yyS[yypt].span)
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.JSONExtract, loc.InvalidSpan())
+		expr.BaseCallExpr.Args = []ast.ExprNode{$1, pathLiteral}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| ColumnRef jsonUnquoteExtractToken stringLiteralToken
+		{
+
+		pathLiteral := stringLiteral(yylex, $3, yyS[yypt].span)
+		extractExpr := &ast.FuncCallExpr{}
+		extractExpr.BaseCallExpr.Name = functionName(yylex, ast.JSONExtract, loc.InvalidSpan())
+		extractExpr.BaseCallExpr.Args = []ast.ExprNode{$1, pathLiteral}
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.JSONUnquote, loc.InvalidSpan())
+		expr.BaseCallExpr.Args = []ast.ExprNode{extractExpr}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+DistinctKeyword:
+	distinctKeyword
+	| distinctrowKeyword
+	;
+
+SetQuantifier:
+	allKeyword
+		{
+		$$ = false
+		}
+	| DistinctKeyword
+		{
+		$$ = true
+		}
+	;
+
+OptSetQuantifierDefaultAll:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| SetQuantifier
+	;
+
+OptSetQuantifierDefaultDistinct:
+	/* EMPTY */
+
+		{
+		$$ = true
+		}
+	| SetQuantifier
+	;
+
+OptAggregateQuantifier:
+	OptSetQuantifierDefaultAll
+	| DistinctKeyword allKeyword
+		{
+		$$ = true
+		}
+	;
+
+FunctionNameConflict:
+	asciiKeyword
+	| charsetKeyword
+	| coalesceKeyword
+	| collationKeyword
+	| dateKeyword
+	| databaseKeyword
+	| dayKeyword
+	| hourKeyword
+	| ifKeyword
+	| formatKeyword
+	| leftKeyword
+	| logKeyword
+	| microsecondKeyword
+	| minuteKeyword
+	| monthKeyword
+	| nowFunction
+	| quarterKeyword
+	| repeatKeyword
+	| replaceKeyword
+	| reverseKeyword
+	| rightKeyword
+	| rowCountKeyword
+	| secondKeyword
+	| timeKeyword
+	| timestampKeyword
+	| truncateKeyword
+	| userKeyword
+	| weekKeyword
+	| yearKeyword
+	| uuidKeyword
+	;
+
+OptEmptyParens:
+	/* EMPTY */
+		{
+
+		}
+	| '(' ')'
+		{
+
+		}
+	;
+
+FunctionNameWithOptionalParens:
+	currentUserKeyword
+	| currentDateKeyword
+	| currentRoleKeyword
+	| utcDateKeyword
+	;
+
+FunctionNameDatetimePrecision:
+	currentTimeKeyword
+	| currentTimestampKeyword
+	| localtimeKeyword
+	| localtimestampKeyword
+	| utcTimeKeyword
+	| utcTimestampKeyword
+	;
+
+FunctionCallKeyword:
+	FunctionNameConflict '(' OptExprList ')'
+		{ if !buildKeywordFunctionCall(yylex, $3, $1, yyS[yypt-3].span, yyVAL.span, &$$) { return 1 } }
+	| intervalKeyword '(' Expr ',' ExprList ')'
+		{
+
+		args := append([]ast.ExprNode{$3}, $5...)
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = args
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| SpatialFunctionName '(' OptExprList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| userFunction '(' OptExprList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| FunctionNameWithOptionalParens OptEmptyParens
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-1].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| currentDateFunction '(' ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-2].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| FunctionNameDatetimePrecision OptFuncDatetimePrec
+		{
+
+		args := []ast.ExprNode{}
+		if $2 != nil {
+			args = append(args, $2.(ast.ExprNode))
+		}
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-1].span)
+		expr.BaseCallExpr.Args = args
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| charKeyword '(' ExprList ')'
+		{
+
+		nilVal := syntaxLiteral(yylex, pkast.LiteralNull, "null", loc.InvalidSpan())
+		args := $3
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.CharFunc, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = append(args, nilVal)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| charKeyword '(' ExprList usingKeyword CharsetName ')'
+		{
+
+		charset := stringLiteral(yylex, charsetName(syntaxIdentFromParts(yylex, $5, yyS[yypt-1].nameSpan)), yyS[yypt-1].span)
+		args := $3
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.CharFunc, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = append(args, charset)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| dateKeyword stringLiteralToken
+		{
+
+		literal := stringLiteral(yylex, $2, yyS[yypt].span)
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.DateLiteral, yyS[yypt-1].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{literal}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| timeKeyword stringLiteralToken
+		{
+
+		literal := stringLiteral(yylex, $2, yyS[yypt].span)
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.TimeLiteral, yyS[yypt-1].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{literal}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| timestampKeyword stringLiteralToken
+		{
+
+		literal := stringLiteral(yylex, $2, yyS[yypt].span)
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.TimestampLiteral, yyS[yypt-1].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{literal}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| insertKeyword '(' OptExprList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.InsertFunc, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| modKeyword '(' BitExpr ',' BitExpr ')'
+		{
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(opcode.Mod)
+		expr.BaseBinaryExpr.Left = $3
+		expr.BaseBinaryExpr.Right = $5
+		$$ = expr
+		}
+	| passwordKeyword '(' OptExprList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, ast.PasswordFunc, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+FunctionCallNonKeyword:
+	weightStringKeyword '(' Expr OptWeightStringAs OptWeightStringLevel ')'
+		{ if !finishWeightStringCall(yylex, $4, $5, $3, yyVAL.span, &$$) { return 1 } }
+	| weightStringKeyword '(' Expr ',' WeightStringParam ',' WeightStringParam ',' WeightStringParam ')'
+		{
+
+		expr := &ast.WeightStringExpr{}
+		expr.Expr = $3
+		expr.Params = []ast.ExprNode{$5, $7, $9}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| currentTimeFunction '(' OptFuncDatetimePrecList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3.([]ast.ExprNode)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| sysDateFunction '(' OptFuncDatetimePrecList ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = $3.([]ast.ExprNode)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| FunctionNameDateArithMultiForms '(' Expr ',' Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{
+			$3,
+			$5,
+		}
+		expr.Unit = syntaxIdent(yylex, "DAY", loc.InvalidSpan())
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| FunctionNameDateArithMultiForms '(' Expr ',' intervalKeyword Expr TimeUnit ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{
+			$3,
+			$6,
+		}
+		expr.Unit = syntaxIdent(yylex, $7, yyS[yypt-1].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| FunctionNameDateArith '(' Expr ',' intervalKeyword Expr TimeUnit ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{
+			$3,
+			$6,
+		}
+		expr.Unit = syntaxIdent(yylex, $7, yyS[yypt-1].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| extractFunction '(' TimeUnit fromKeyword Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$5}
+		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-3].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| getFormatKeyword '(' GetFormatSelector ',' Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$5}
+		expr.FormatSelector = syntaxIdent(yylex, $3, yyS[yypt-3].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| positionFunction '(' BitExpr inKeyword Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| substringFunction '(' Expr ',' Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| substringFunction '(' Expr fromKeyword Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| substringFunction '(' Expr ',' Expr ',' Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5, $7}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| substringFunction '(' Expr fromKeyword Expr forKeyword Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5, $7}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| timestampaddKeyword '(' TimestampUnit ',' Expr ',' Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $7}
+		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-5].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| timestampdiffKeyword '(' TimestampUnit ',' Expr ',' Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $7}
+		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-5].span)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| trimFunction '(' Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| trimFunction '(' Expr fromKeyword Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $3}
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| trimFunction '(' TrimDirection fromKeyword Expr ')'
+		{
+
+		nilVal := syntaxLiteral(yylex, pkast.LiteralNull, "null", loc.InvalidSpan())
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$5, nilVal}
+		expr.TrimDirection = $3.(ast.TrimDirectionType)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| trimFunction '(' TrimDirection Expr fromKeyword Expr ')'
+		{
+
+		expr := &ast.FuncCallExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-6].span)
+		expr.BaseCallExpr.Args = []ast.ExprNode{$6, $4}
+		expr.TrimDirection = $3.(ast.TrimDirectionType)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+OptWeightStringAs:
+	/* EMPTY */
+		{
+
+		$$ = &ast.WeightStringExpr{}
+		}
+	| asKeyword charKeyword '(' WeightStringLength ')'
+		{
+
+		expr := &ast.WeightStringExpr{}
+		expr.CastType = ast.WeightStringCastChar
+		expr.Length = $4.(uint64)
+		$$ = expr
+		}
+	| asKeyword binaryKeyword '(' WeightStringLength ')'
+		{
+
+		expr := &ast.WeightStringExpr{}
+		expr.CastType = ast.WeightStringCastBinary
+		expr.Length = $4.(uint64)
+		$$ = expr
+		}
+	;
+
+OptWeightStringLevel:
+	/* EMPTY */
+		{
+
+		$$ = &ast.WeightStringExpr{}
+		}
+	| levelKeyword WeightStringLevelList
+		{
+
+		levels := $2.([]ast.WeightStringLevel)
+		first := levels[0]
+		expr := &ast.WeightStringExpr{}
+		expr.HasLevel = true
+		expr.Levels = levels
+		expr.Level = first.Number
+		expr.LevelOrder = first.Order
+		expr.Reverse = first.Reverse
+		$$ = expr
+		}
+	| levelKeyword UnsignedInteger '-' UnsignedInteger
+		{
+
+		expr := &ast.WeightStringExpr{}
+		expr.HasLevel = true
+		expr.Level = $2.(uint64)
+		levelRange := &ast.WeightStringLevelRange{}
+		levelRange.Start = $2.(uint64)
+		levelRange.End = $4.(uint64)
+		expr.LevelRange = levelRange
+		$$ = expr
+		}
+	;
+
+WeightStringLevelList:
+	WeightStringLevelItem
+		{
+		$$ = []ast.WeightStringLevel{$1}
+		}
+	| WeightStringLevelList ',' WeightStringLevelItem
+		{
+		$$ = append($1.([]ast.WeightStringLevel), $3)
+		}
+	;
+
+WeightStringLevelItem:
+	UnsignedInteger OptWeightStringLevelFlags
+		{
+
+		flags := $2.(int)
+		weightStringLevel := ast.WeightStringLevel{}
+		weightStringLevel.Number = $1.(uint64)
+
+		if flags&1 != 0 {
+			weightStringLevel.Order = ast.WeightStringLevelOrderAsc
+		} else if flags&2 != 0 {
+			weightStringLevel.Order = ast.WeightStringLevelOrderDesc
+		}
+		weightStringLevel.Reverse = flags&4 != 0
+		$$ = weightStringLevel
+		}
+	;
+
+OptWeightStringLevelFlags:
+	/* EMPTY */
+
+		{
+		$$ = 0
+		}
+	| ascKeyword
+		{
+		$$ = 1
+		}
+	| descKeyword
+		{
+		$$ = 2
+		}
+	| reverseKeyword
+		{
+		$$ = 4
+		}
+	| ascKeyword reverseKeyword
+		{
+		$$ = 1 | 4
+		}
+	| descKeyword reverseKeyword
+		{
+		$$ = 2 | 4
+		}
+	;
+
+WeightStringLength:
+	LengthNum
+		{ if !parseWeightStringLength(yylex, $1, &$$) { return 1 } }
+	| hexLiteralToken
+		{ if !parseWeightStringHexLength(yylex, yyDollar[1].text, &$$) { return 1 } }
+	;
+
+UnsignedInteger:
+	LengthNum
+	| HexInteger
+	;
+
+HexInteger:
+	hexLiteralToken
+		{ if !parseHexIntegerValue(yylex, yyDollar[1].text, &$$) { return 1 } }
+	;
+
+WeightStringParam:
+	NumLiteral
+		{
+		$$ = $1.(ast.ExprNode)
+		}
+	| hexLiteralToken
+		{ if !buildWeightStringHexParameter(yylex, yyS[yypt].span, yyDollar[1].text, &$$) { return 1 } }
+	| '+' NumLiteral
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Plus)
+		expr.BaseUnaryExpr.Expr = $2.(ast.ExprNode)
+		$$ = expr
+		}
+	;
+
+GetFormatSelector:
+	dateKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| datetimeKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| timeKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| timestampKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	;
+
+FunctionNameDateArith:
+	dateAddFunction
+	| dateSubFunction
+	;
+
+FunctionNameDateArithMultiForms:
+	addDateFunction
+	| subtractDateFunction
+	;
+
+TrimDirection:
+	bothKeyword
+		{
+		$$ = ast.TrimBoth
+		}
+	| leadingKeyword
+		{
+		$$ = ast.TrimLeading
+		}
+	| trailingKeyword
+		{
+		$$ = ast.TrimTrailing
+		}
+	;
+
+AggregateExpr:
+	avgKeyword '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| bitAndFunction '(' Expr ')' OptOverClause
+		{
+
+		if $5 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			expr.Spec = *($5.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| bitAndFunction '(' allKeyword Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| bitOrFunction '(' Expr ')' OptOverClause
+		{
+
+		if $5 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			expr.Spec = *($5.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| bitOrFunction '(' allKeyword Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| bitXorFunction '(' Expr ')' OptOverClause
+		{
+
+		if $5 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			expr.Spec = *($5.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| bitXorFunction '(' allKeyword Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| countFunction '(' DistinctKeyword ExprList ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = $4
+			expr.Distinct = true
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = $4
+			expr.Distinct = true
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| countFunction '(' allKeyword Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| countFunction '(' Expr ')' OptOverClause
+		{
+
+		if $5 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			expr.Spec = *($5.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| countFunction '(' '*' ')' OptOverClause
+		{
+
+		if $5 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.Star = true
+			expr.Spec = *($5.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+			expr.Star = true
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| groupConcatFunction '(' OptAggregateQuantifier ExprList OptOrderByClause OptGroupConcatSeparator OptQueryLimitClause ')' OptOverClause
+		{
+
+		args := $4
+		if $9 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-8].span)
+			expr.BaseCallExpr.Args = args
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($9.(*ast.WindowSpec))
+
+			if $5 != nil {
+				expr.OrderBy = $5.(*ast.OrderByClause)
+			}
+			if $6 != nil {
+				expr.Separator = $6.(ast.ExprNode)
+			}
+			if $7 != nil {
+				expr.Limit = $7.(*ast.Limit)
+			}
+			$$ = expr
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-8].span)
+			expr.BaseCallExpr.Args = args
+			expr.Distinct = $3.(bool)
+
+			if $5 != nil {
+				expr.OrderBy = $5.(*ast.OrderByClause)
+			}
+			if $6 != nil {
+				expr.Separator = $6.(ast.ExprNode)
+			}
+			if $7 != nil {
+				expr.Limit = $7.(*ast.Limit)
+			}
+			$$ = expr
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| jsonArrayAggregateFunction '(' OptAggregateQuantifier Expr OptOrderByClause OptQueryLimitClause ')' OptOverClause
+		{ if !buildJSONArrayAggregate(yylex, $8, $3, $5, $6, $1, $4, yyS[yypt-7].span, yyVAL.span, &$$) { return 1 } }
+	| maxFunction '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| minFunction '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| sumFunction '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| populationStandardDeviationFunction '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| sampleStandardDeviationFunction '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| populationVarianceFunction '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, ast.AggFuncVarPop, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, ast.AggFuncVarPop, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| sampleVarianceFunction '(' OptAggregateQuantifier Expr ')' OptOverClause
+		{
+
+		if $6 != nil {
+			expr := &ast.WindowFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			expr.Spec = *($6.(*ast.WindowSpec))
+			$$ = expr
+
+		} else {
+			expr := &ast.AggregateFuncExpr{}
+			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
+			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
+			expr.Distinct = $3.(bool)
+			$$ = expr
+
+		}
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	;
+
+OptGroupConcatSeparator:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| separatorKeyword stringLiteralToken
+		{
+		$$ = stringLiteral(yylex, $2, yyS[yypt].span)
+		}
+	;
+
+FunctionCallGeneric:
+	identifierToken '(' OptExprList ')' %prec belowWithinPrecedence
+		{ if !buildSourceFunctionCall(yylex, $3, $1, yyS[yypt-3].span, yyDollar[1].offset, yyVAL.span, &$$) { return 1 } }
+	| identifierToken '(' OptExprList ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
+		expr.BaseCallExpr.Args = $3
+		expr.Spec = *($5.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	| identifierToken '(' OptExprList ')' withinKeyword groupKeyword '(' WithinGroupOrderBy ')' OverClause
+		{
+
+		expr := &ast.WindowFuncExpr{}
+		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-9].span)
+		expr.BaseCallExpr.Args = $3
+		expr.WithinGroup = $8.(*ast.OrderByClause)
+		expr.Spec = *($10.(*ast.WindowSpec))
+		$$ = expr
+
+		$$.(ast.ExprNode).SetSpan(yyVAL.span)
+		}
+	;
+
+OptFuncDatetimePrec:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| '(' ')'
+		{
+		$$ = nil
+		}
+	| '(' integerLiteralToken ')'
+		{
+		expr := numericLiteral(yylex, $2, yyS[yypt-1].span)
+		$$ = expr
+		}
+	;
+
+TimeUnit:
+	microsecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| secondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| minuteKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| hourKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| dayKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| weekKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| monthKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| quarterKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| yearKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| secondMicrosecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| minuteMicrosecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| minuteSecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| hourMicrosecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| hourSecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| hourMinuteKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| dayMicrosecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| daySecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| dayMinuteKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| dayHourKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| yearMonthKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	;
+
+TimestampUnit:
+	microsecondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| secondKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| minuteKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| hourKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| dayKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| weekKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| monthKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| quarterKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| yearKeyword
+		{
+		$$ = strings.ToUpper($1)
+		}
+	| identifierToken
+		{ if !parseTimestampUnit(yylex, $1, &$$) { return 1 } }
+	;
+
+OptExpr:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| Expr
+		{
+		$$ = $1
+		}
+	;
+
+ExprList:
+	Expr %prec belowCommaPrecedence
+		{
+		$$ = []ast.ExprNode{$1}
+		}
+	| ExprList ',' Expr
+		{
+		$$ = append($1, $3)
+		}
+	;
+
+MaxValueOrExpressionList:
+	MaxValueOrExpression
+		{
+		$$ = []ast.ExprNode{$1}
+		}
+	| MaxValueOrExpressionList ',' MaxValueOrExpression
+		{
+		$$ = append($1, $3)
+		}
+	;
+
+OptExprList:
+	/* EMPTY */
+
+		{
+		$$ = []ast.ExprNode{}
+		}
+	| ExprList
+	;
+
+OptFuncDatetimePrecList:
+	/* EMPTY */
+
+		{
+		$$ = []ast.ExprNode{}
+		}
+	| FuncDatetimePrecList
+		{
+		$$ = $1
+		}
+	;
+
+FuncDatetimePrecList:
+	integerLiteralToken
+		{
+		expr := numericLiteral(yylex, $1, yyS[yypt].span)
+		$$ = []ast.ExprNode{expr}
+		}
+	;
+
+BooleanPrimaryExpr:
+	BooleanPrimaryExpr IsOrNotOp nullKeyword %prec isKeyword
+		{
+
+		var operand ast.ExprNode = $1
+		var not bool = !$2.(bool)
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.IsNullExpr{}
+		expr.Expr = operand
+		expr.Not = not
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.IsNullExpr)(expr)
+		}
+	| BooleanPrimaryExpr CompareOp PredicateExpr %prec equalToken
+		{
+
+		var op opcode.Op = $2.(opcode.Op)
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = $3
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| BooleanPrimaryExpr CompareOp AnyOrAll SubSelect %prec equalToken
+		{
+
+		sq := $4.(*ast.SubqueryExpr)
+		expr := &ast.CompareSubqueryExpr{}
+		expr.Op = $2.(opcode.Op)
+		expr.L = $1
+		expr.R = sq
+		expr.All = $3.(bool)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| BooleanPrimaryExpr CompareOp AnyOrAll '(' ValuesStmt ')' %prec equalToken
+		{
+
+		sq := &ast.SubqueryExpr{}
+		sq.Query = $5.(*ast.ValuesStmt)
+
+		sq.SetSpan(loc.Cover(yyS[yypt-2].span, yyS[yypt].span))
+		expr := &ast.CompareSubqueryExpr{}
+		expr.Op = $2.(opcode.Op)
+		expr.L = $1
+		expr.R = sq
+		expr.All = $3.(bool)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| BooleanPrimaryExpr CompareOp singleAtIdentifierToken assignmentToken PredicateExpr
+		{
+
+		variable := &ast.VariableExpr{}
+		variable.Target = syntaxAtVariableTarget(yylex, $3, yyS[yypt-2].span)
+		variable.Value = $5
+
+		variable.SetSpan(loc.Cover(yyS[yypt-2].span, yyS[yypt].span))
+		var op opcode.Op = $2.(opcode.Op)
+		var left ast.ExprNode = $1
+		var right ast.ExprNode = variable
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BinaryOperationExpr{}
+		expr.BaseBinaryExpr.Op = pkast.Operator(op)
+		expr.BaseBinaryExpr.Left = left
+		expr.BaseBinaryExpr.Right = right
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BinaryOperationExpr)(expr)
+		}
+	| PredicateExpr
+	;
+
+CompareOp:
+	greaterEqualToken
+		{
+		$$ = opcode.GE
+		}
+	| '>'
+		{
+		$$ = opcode.GT
+		}
+	| lessEqualToken
+		{
+		$$ = opcode.LE
+		}
+	| '<'
+		{
+		$$ = opcode.LT
+		}
+	| notEqualToken
+		{
+		$$ = opcode.NE
+		}
+	| notEqualAngleToken
+		{
+		$$ = opcode.NE
+		}
+	| equalToken
+		{
+		$$ = opcode.EQ
+		}
+	| nullSafeEqualToken
+		{
+		$$ = opcode.NullEQ
+		}
+	;
+
+BetweenOrNotOp:
+	betweenKeyword
+		{
+		$$ = true
+		}
+	| notKeyword betweenKeyword
+		{
+		$$ = false
+		}
+	;
+
+IsOrNotOp:
+	isKeyword
+		{
+		$$ = true
+		}
+	| isKeyword notKeyword
+		{
+		$$ = false
+		}
+	;
+
+InOrNotOp:
+	inKeyword
+		{
+		$$ = true
+		}
+	| notKeyword inKeyword
+		{
+		$$ = false
+		}
+	;
+
+LikeOrNotOp:
+	likeKeyword
+		{
+		$$ = true
+		}
+	| notKeyword likeKeyword
+		{
+		$$ = false
+		}
+	;
+
+RegexpOrNotOp:
+	RegexpKeyword
+		{
+		$$ = true
+		}
+	| notKeyword RegexpKeyword
+		{
+		$$ = false
+		}
+	;
+
+AnyOrAll:
+	anyKeyword
+		{
+		$$ = false
+		}
+	| someKeyword
+		{
+		$$ = false
+		}
+	| allKeyword
+		{
+		$$ = true
+		}
+	;
+
+PredicateExpr:
+	BitExpr InOrNotOp '(' ExprList ')'
+		{
+
+		var operand ast.ExprNode = $1
+		var list []ast.ExprNode = $4
+		var subquery ast.ExprNode = nil
+		var not bool = !$2.(bool)
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.PatternInExpr{}
+		expr.Expr = operand
+		expr.List = list
+		expr.Sel = subquery
+		expr.Not = not
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.PatternInExpr)(expr)
+		}
+	| BitExpr InOrNotOp SubSelect
+		{
+
+		sq := $3.(*ast.SubqueryExpr)
+		var operand ast.ExprNode = $1
+		var list []ast.ExprNode = nil
+		var subquery ast.ExprNode = sq
+		var not bool = !$2.(bool)
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.PatternInExpr{}
+		expr.Expr = operand
+		expr.List = list
+		expr.Sel = subquery
+		expr.Not = not
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.PatternInExpr)(expr)
+		}
+	| BitExpr BetweenOrNotOp BitExpr andKeyword PredicateExpr
+		{
+
+		var operand ast.ExprNode = $1
+		var left ast.ExprNode = $3
+		var right ast.ExprNode = $5
+		var not bool = !$2.(bool)
+		var resultSpan loc.Span = yyVAL.span
+
+		expr := &ast.BetweenExpr{}
+		expr.Expr = operand
+		expr.Left = left
+		expr.Right = right
+		expr.Not = not
+
+		expr.SetSpan(resultSpan)
+		$$ = (*ast.BetweenExpr)(expr)
+		}
+	| BitExpr LikeOrNotOp Expr OptLikeEscape %prec likeKeyword
+		{
+
+		escapeExpr, _ := $4.(ast.ExprNode)
+		escape := byte('\\')
+		if text, ok := literalStringValue(escapeExpr); ok {
+			if len(text) <= 1 {
+				escapeExpr = nil
+			}
+			if len(text) == 1 {
+				escape = text[0]
+				escapeExpr = nil
+			}
+		}
+		expr := &ast.PatternLikeExpr{}
+		expr.Expr = $1
+		expr.Pattern = $3
+		expr.Not = !$2.(bool)
+		expr.Escape = escape
+		expr.EscapeExpr = escapeExpr
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| BitExpr RegexpOrNotOp Expr %prec regexpKeyword
+		{
+
+		expr := &ast.PatternRegexpExpr{}
+		expr.Expr = $1
+		expr.Pattern = $3
+		expr.Not = !$2.(bool)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	/* https://dev.mysql.com/doc/refman/8.0/en/json-search-functions.html#operator_member-of */
+	| BitExpr memberKeyword ofKeyword '(' SimpleExpr ')' %prec memberKeyword
+		{
+
+		expr := &ast.MemberOfExpr{}
+		expr.Value = $1
+		expr.Array = $5
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	/* https://dev.mysql.com/doc/refman/8.0/en/string-functions.html#operator_sounds-like */
+	| BitExpr soundsKeyword likeKeyword BitExpr %prec soundsKeyword
+		{
+
+		expr := &ast.SoundsLikeExpr{}
+		expr.Expr = $1
+		expr.Pattern = $4
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| BitExpr %prec emptyPrecedence
+	;
+
+RegexpKeyword:
+	regexpKeyword
+	| rlikeKeyword
+	;
+
+OptLikeEscape:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = (ast.ExprNode)(nil)
+		}
+	| escapeKeyword SimpleExpr
+		{
+		$$ = $2
+		}
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/fulltext-search.html */
+OptMatchAgainst:
+	/* EMPTY */
+
+		{
+		$$ = 0
+		}
+	| inKeyword naturalKeyword languageKeyword modeKeyword
+		{
+		$$ = 0
+		}
+	| inKeyword booleanKeyword modeKeyword
+		{
+		$$ = 1
+		}
+	| withKeyword queryKeyword expansionKeyword
+		{
+		$$ = 2
+		}
+	| inKeyword naturalKeyword languageKeyword modeKeyword withKeyword queryKeyword expansionKeyword
+		{
+		$$ = 2
+		}
+	;
+
+SpatialFunctionName:
+	geometryKeyword
+	| pointKeyword
+	| linestringKeyword
+	| polygonKeyword
+	| multipointKeyword
+	| multilinestringKeyword
+	| multipolygonKeyword
+	| geometrycollectionKeyword
+	;
+
+// DDL (Table/Index/View/Type)
+
+// Table definitions
+// CREATE TABLE statement
+// Example:
+// CREATE TABLE Persons
+// (
+// P_Id int NOT NULL,
+// LastName varchar(255) NOT NULL,
+// FirstName varchar(255),
+// Address varchar(255),
+// City varchar(255),
+// PRIMARY KEY (P_Id)
+// )
+CreateTableStmt:
+	createKeyword OptOrReplace OptTablePersistence tableKeyword OptIfNotExists TableName CreateTableBody
+		{
+		stmt := &ast.CreateTableStmt{}
+		stmt.Table = $6.(*ast.TableName)
+		stmt.Temporary = $3.(bool)
+		stmt.IfNotExists = $5.(bool)
+		stmt.OrReplace = $2.(bool)
+		if parts := $7.(*createTableParts); parts != nil {
+			for _, element := range parts.elements {
+				switch element := element.(type) {
+				case *ast.ColumnDef:
+					stmt.Columns = append(stmt.Columns, element)
+				case *ast.Constraint:
+					stmt.Constraints = append(stmt.Constraints, element)
+				case *ast.PeriodDefinition:
+					stmt.Periods = append(stmt.Periods, element)
+				}
+			}
+			stmt.Query = parts.query
+			stmt.ReferTable = parts.referTable
+			stmt.Options = parts.options
+			stmt.Partition = parts.partition
+			stmt.OnDuplicate = parts.onDuplicate
+		}
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	;
+
+// Shift '(' before choosing a definition, LIKE, or a CTAS query.
+CreateTableBody:
+	CreateTableDefinition CreateTableTail
+		{
+		parts := $2.(*createTableParts)
+		parts.elements = $1.([]ast.Node)
+		$$ = parts
+		}
+	| CreateTableTail
+	| LikeTableWithOrWithoutParen
+		{
+		$$ = &createTableParts{referTable: $1.(*ast.TableName)}
+		}
+	;
+
+CreateTableTail:
+	CreateTableOptionList OptPartition OptDuplicate OptAs OptCreateTableSelect
+		{
+		parts := $5.(*createTableParts)
+		parts.options = $1.([]*ast.TableOption)
+		parts.partition, _ = $2.(*ast.PartitionOptions)
+		parts.onDuplicate = $3.(ast.OnDuplicateKeyHandlingType)
+		$$ = parts
+		}
+	| PartitionByClause OptDuplicate OptAs OptCreateTableSelect
+		{
+		parts := $4.(*createTableParts)
+		parts.partition, _ = $1.(*ast.PartitionOptions)
+		parts.onDuplicate = $2.(ast.OnDuplicateKeyHandlingType)
+		$$ = parts
+		}
+	| ignoreKeyword OptAs OptCreateTableSelect
+		{
+		parts := $3.(*createTableParts)
+		parts.onDuplicate = ast.OnDuplicateKeyHandlingIgnore
+		$$ = parts
+		}
+	| replaceKeyword OptAs OptCreateTableSelect
+		{
+		parts := $3.(*createTableParts)
+		parts.onDuplicate = ast.OnDuplicateKeyHandlingReplace
+		$$ = parts
+		}
+	| asKeyword OptCreateTableSelect
+		{
+		$$ = $2
+		}
+	| OptCreateTableSelect
+	;
+
+OptCollationClause:
+	/* EMPTY */
+
+		{
+		$$ = ""
+		}
+	| collateKeyword CollationName
+		{
+		$$ = $2.(string)
+		}
+	;
+
+TableElementList:
+	TableElement
+		{
+		if $1 != nil {
+			$$ = []ast.Node{$1.(ast.Node)}
+		} else {
+			$$ = []ast.Node(nil)
+		}
+		}
+	| TableElementList ',' TableElement
+		{
+		if $3 != nil {
+			$$ = append($1.([]ast.Node), $3.(ast.Node))
+		} else {
+			$$ = $1
+		}
+		}
+	;
+
+CreateTableDefinition:
+	'(' TableElementList ')'
+		{
+		$$ = $2
+		}
+	;
+
+TableOption:
+	engineKeyword StringName
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionEngine
+		option.StrValue = $2.(string)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| engineKeyword equalToken StringName
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionEngine
+		option.StrValue = $3.(string)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| OptDefault CharsetOrCharacterSet OptEq CharsetName
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionCharset
+		option.StrValue = charsetName(syntaxIdentFromParts(yylex, $4, yyS[yypt].nameSpan))
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| OptDefault collateKeyword OptEq CollationName
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionCollate
+		option.StrValue = $4.(string)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| autoIncrementKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionAutoIncrement
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| commentKeyword OptEq stringLiteralToken
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionComment
+		option.StrValue = $3
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| avgRowLengthKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionAvgRowLength
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| connectionKeyword OptEq stringLiteralToken
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionConnection
+		option.StrValue = $3
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| checksumKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionCheckSum
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| passwordKeyword OptEq stringLiteralToken
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionPassword
+		option.StrValue = $3
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| compressionKeyword OptEq stringLiteralToken
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionCompression
+		option.StrValue = $3
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| keyBlockSizeKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionKeyBlockSize
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| maxRowsKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionMaxRows
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| minRowsKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionMinRows
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| delayKeyWriteKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionDelayKeyWrite
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| RowFormat
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionRowFormat
+		option.UintValue = $1.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| statsPersistentKeyword OptEq StatsPersistentVal
+		{
+
+		var tp ast.TableOptionType = ast.TableOptionStatsPersistent
+		var value interface{} = $3
+
+		option := &ast.TableOption{}
+		option.Tp = tp
+
+		if text, ok := value.(string); ok {
+			option.StrValue = text
+		} else {
+			option.UintValue = value.(uint64)
+		}
+		$$ = (*ast.TableOption)(option)
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| shardRowIdBitsKeyword OptEq LengthNum
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionShardRowID
+		option.UintValue = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| packKeysKeyword OptEq StatsPersistentVal
+		{
+
+		var tp ast.TableOptionType = ast.TableOptionPackKeys
+		var value interface{} = $3
+
+		option := &ast.TableOption{}
+		option.Tp = tp
+
+		if text, ok := value.(string); ok {
+			option.StrValue = text
+		} else {
+			option.UintValue = value.(uint64)
+		}
+		$$ = (*ast.TableOption)(option)
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	;
+
+StatsPersistentVal:
+	defaultKeyword
+		{
+		$$ = "DEFAULT"
+		}
+	| LengthNum
+		{
+		$$ = $1
+		}
+	;
+
+OptAlterTableOptionList:
+	/* EMPTY */
+
+		{
+		$$ = []*ast.TableOption{}
+		}
+	| TableOptionList %prec aboveCommaPrecedence
+	;
+
+CreateTableOptionList:
+	TableOptionList %prec belowCommaPrecedence
+	;
+
+TableOptionList:
+	TableOption
+		{
+		$$ = []*ast.TableOption{$1.(*ast.TableOption)}
+		}
+	| TableOptionList TableOption
+		{
+		$$ = append($1.([]*ast.TableOption), $2.(*ast.TableOption))
+		}
+	| TableOptionList ',' TableOption
+		{
+		$$ = append($1.([]*ast.TableOption), $3.(*ast.TableOption))
+		}
+	;
+
+TableElement:
+	ColumnDef
+		{
+		$$ = $1.(*ast.ColumnDef)
+		}
+	| Constraint
+		{
+		$$ = $1.(*ast.Constraint)
+		}
+	| periodKeyword forKeyword Identifier '(' ColumnName ',' ColumnName ')'
+		{ if !buildPeriodDefinition(yylex, $5, $7, $3, yyS[yypt-5].span, yyVAL.span, &$$) { return 1 } }
+	;
+
+ColumnDef:
+	ColumnName Type OptColumnOptionList
+		{ if !buildColumnDefinition(yylex, $1, $2, $3, yyVAL.span, &$$) { return 1 } }
+	| ColumnName serialKeyword OptColumnOptionList
+		{ if !buildSerialColumnDefinition(yylex, $3, $1, yyS[yypt-1].span, yyVAL.span, &$$) { return 1 } }
+	;
+
+OptPrimary:
+	/* EMPTY */
+
+		{
+
+		}
+	| primaryKeyword
+	;
+
+ColumnOption:
+	notKeyword nullKeyword
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionNotNull
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| nullKeyword
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionNull
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| autoIncrementKeyword
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionAutoIncrement
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| OptPrimary keyKeyword
+		{
+
+		// KEY is normally a synonym for INDEX. The key attribute PRIMARY KEY
+		// can also be specified as just KEY when given in a column definition.
+		// See http://dev.mysql.com/doc/refman/5.7/en/create-table.html
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionPrimaryKey
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| uniqueKeyword %prec belowKeyPrecedence
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionUniqKey
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| uniqueKeyword keyKeyword
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionUniqKey
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| defaultKeyword DefaultValueExpr
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionDefaultValue
+		option.Expr = $2
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| onKeyword updateKeyword CurrentTimeFunction
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionOnUpdate
+		option.Expr = $3
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| commentKeyword stringLiteralToken
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionComment
+		option.Expr = stringLiteral(yylex, $2, yyS[yypt].span)
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| checkKeyword '(' Expr ')'
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionCheck
+		option.Expr = $3
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| OptGeneratedAlways asKeyword '(' Expr ')' OptGeneratedColumnStorage
+		{
+
+		startOffset := yyGetParser(yylex).startOffset(&yyS[yypt-2])
+		endOffset := yyGetParser(yylex).endOffset(yyS[yypt-1].offset)
+		expr := $4
+		expr.SetText(yyGetParser(yylex).src[startOffset:endOffset])
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionGenerated
+		option.Expr = expr
+		option.Stored = $6.(bool)
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| ReferDef
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionReference
+		option.Refer = $1.(*ast.ReferenceDef)
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| collateKeyword CollationName
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionCollate
+		option.StrValue = $2.(string)
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| visibleKeyword
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionVisible
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| invisibleKeyword
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionInvisible
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	| sridKeyword LengthNum
+		{
+
+		option := &ast.ColumnOption{}
+		option.Tp = ast.ColumnOptionSRID
+		option.Expr = numericLiteral(yylex, $2, yyS[yypt].span)
+		$$ = option
+
+		$$.(*ast.ColumnOption).SetSpan(yyVAL.span)
+		}
+	;
+
+OptGeneratedAlways:
+	/* EMPTY */
+
+	| generatedKeyword alwaysKeyword
+	;
+
+OptGeneratedColumnStorage:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| virtualKeyword
+		{
+		$$ = false
+		}
+	| storedKeyword
+		{
+		$$ = true
+		}
+	;
+
+ColumnOptionList:
+	ColumnOption
+		{
+		$$ = []*ast.ColumnOption{$1.(*ast.ColumnOption)}
+		}
+	| ColumnOptionList ColumnOption
+		{
+		$$ = append($1.([]*ast.ColumnOption), $2.(*ast.ColumnOption))
+		}
+	;
+
+OptColumnOptionList:
+	/* EMPTY */
+
+		{
+		$$ = []*ast.ColumnOption{}
+		}
+	| ColumnOptionList
+		{
+		$$ = $1.([]*ast.ColumnOption)
+		}
+	;
+
+ConstraintElem:
+	primaryKeyword keyKeyword OptIndexName OptIndexType '(' IndexColNameList ')' OptIndexOptions
+		{
+
+		constraint := &ast.Constraint{}
+		constraint.Tp = ast.ConstraintPrimaryKey
+		constraint.BaseConstraint.Keys = $6.([]pkast.IndexKeyPartNode)
+		constraint.IndexName = syntaxIdentFromParts(yylex, $3, yyS[yypt-5].nameSpan)
+
+		if $8 != nil {
+			constraint.Option = $8.(*ast.IndexOption)
+		}
+		if $4 != nil {
+			if constraint.Option == nil {
+				constraint.Option = &ast.IndexOption{}
+			}
+			constraint.Option.Tp = $4.(model.IndexType)
+		}
+		$$ = constraint
+		}
+	| fulltextKeyword OptKeyOrIndex OptIndexName '(' IndexColNameList ')' OptIndexOptions
+		{
+
+		constraint := &ast.Constraint{}
+		constraint.Tp = ast.ConstraintFulltext
+		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
+		constraint.IndexName = syntaxIdentFromParts(yylex, $3, yyS[yypt-4].nameSpan)
+
+		if $7 != nil {
+			constraint.Option = $7.(*ast.IndexOption)
+		}
+		$$ = constraint
+		}
+	| spatialKeyword OptKeyOrIndex OptIndexName '(' IndexColNameList ')' OptIndexOptions
+		{
+
+		constraint := &ast.Constraint{}
+		constraint.Tp = ast.ConstraintSpatial
+		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
+		constraint.IndexName = syntaxIdentFromParts(yylex, $3, yyS[yypt-4].nameSpan)
+
+		if $7 != nil {
+			constraint.Option = $7.(*ast.IndexOption)
+		}
+		$$ = constraint
+		}
+	| KeyOrIndex OptIndexName OptIndexType '(' IndexKeyPartList ')' OptIndexOptions
+		{
+
+		constraint := &ast.Constraint{}
+		constraint.Tp = ast.ConstraintIndex
+		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
+		constraint.IndexName = syntaxIdentFromParts(yylex, $2, yyS[yypt-5].nameSpan)
+
+		if $7 != nil {
+			constraint.Option = $7.(*ast.IndexOption)
+		}
+		if $3 != nil {
+			if constraint.Option == nil {
+				constraint.Option = &ast.IndexOption{}
+			}
+			constraint.Option.Tp = $3.(model.IndexType)
+		}
+		$$ = constraint
+		}
+	| uniqueKeyword OptKeyOrIndex OptIndexName OptIndexType '(' IndexKeyPartList ')' OptIndexOptions
+		{
+
+		constraint := &ast.Constraint{}
+		constraint.Tp = ast.ConstraintUniq
+		constraint.BaseConstraint.Keys = $6.([]pkast.IndexKeyPartNode)
+		constraint.IndexName = syntaxIdentFromParts(yylex, $3, yyS[yypt-5].nameSpan)
+
+		if $8 != nil {
+			constraint.Option = $8.(*ast.IndexOption)
+		}
+		if $4 != nil {
+			if constraint.Option == nil {
+				constraint.Option = &ast.IndexOption{}
+			}
+			constraint.Option.Tp = $4.(model.IndexType)
+		}
+		$$ = constraint
+		}
+	| foreignKeyword keyKeyword OptIndexName '(' IndexColNameList ')' ReferDef
+		{
+
+		constraint := &ast.Constraint{}
+		constraint.Tp = ast.ConstraintForeignKey
+		constraint.BaseConstraint.Keys = $5.([]pkast.IndexKeyPartNode)
+		constraint.BaseConstraint.Refer = $7.(*ast.ReferenceDef)
+		constraint.IndexName = syntaxIdentFromParts(yylex, $3, yyS[yypt-4].nameSpan)
+		$$ = constraint
+		}
+	| checkKeyword '(' Expr ')'
+		{
+
+		$3.SetSpan(yyS[yypt-1].span)
+		constraint := &ast.Constraint{}
+		constraint.Tp = ast.ConstraintCheck
+		constraint.BaseConstraint.Expr = $3.(ast.ExprNode)
+		$$ = constraint
+		}
+	;
+
+ReferDef:
+	referencesKeyword TableName '(' IndexColNameList ')' OptReferentialActions
+		{
+		referenceDef := $6.(*ast.ReferenceDef)
+		referenceDef.Table = $2.(*ast.TableName)
+		referenceDef.Columns = $4.([]pkast.IndexKeyPartNode)
+		referenceDef.SetSpan(yyVAL.span)
+		$$ = referenceDef
+		}
+	;
+
+OptReferentialActions:
+	/* EMPTY */
+	%prec belowOnPrecedence
+		{
+
+		referenceDef := &ast.ReferenceDef{}
+		referenceDef.OnDelete = &ast.OnDeleteOpt{}
+		referenceDef.OnUpdate = &ast.OnUpdateOpt{}
+		$$ = referenceDef
+		}
+	| onKeyword deleteKeyword ReferentialAction OptOnUpdate
+		{
+
+		onDelete := &ast.OnDeleteOpt{}
+		onDelete.ReferOpt = $3.(ast.ReferOptionType)
+
+		onDelete.SetSpan(loc.Cover(yyS[yypt-3].span, yyS[yypt-1].span))
+		referenceDef := &ast.ReferenceDef{}
+		referenceDef.OnDelete = onDelete
+		referenceDef.OnUpdate = $4.(*ast.OnUpdateOpt)
+		$$ = referenceDef
+		}
+	| onKeyword updateKeyword ReferentialAction OptOnDelete
+		{
+
+		onUpdate := &ast.OnUpdateOpt{}
+		onUpdate.ReferOpt = $3.(ast.ReferOptionType)
+
+		onUpdate.SetSpan(loc.Cover(yyS[yypt-3].span, yyS[yypt-1].span))
+		referenceDef := &ast.ReferenceDef{}
+		referenceDef.OnDelete = $4.(*ast.OnDeleteOpt)
+		referenceDef.OnUpdate = onUpdate
+		$$ = referenceDef
+		}
+	;
+
+OptOnDelete:
+	/* EMPTY */
+	%prec belowOnPrecedence
+		{
+		$$ = &ast.OnDeleteOpt{}
+		}
+	| onKeyword deleteKeyword ReferentialAction
+		{
+
+		onDelete := &ast.OnDeleteOpt{}
+		onDelete.ReferOpt = $3.(ast.ReferOptionType)
+
+		onDelete.SetSpan(yyVAL.span)
+		$$ = onDelete
+		}
+	;
+
+OptOnUpdate:
+	/* EMPTY */
+	%prec belowOnPrecedence
+		{
+		$$ = &ast.OnUpdateOpt{}
+		}
+	| onKeyword updateKeyword ReferentialAction
+		{
+
+		onUpdate := &ast.OnUpdateOpt{}
+		onUpdate.ReferOpt = $3.(ast.ReferOptionType)
+
+		onUpdate.SetSpan(yyVAL.span)
+		$$ = onUpdate
+		}
+	;
+
+ReferentialAction:
+	restrictKeyword
+		{
+		$$ = ast.ReferOptionRestrict
+		}
+	| cascadeKeyword
+		{
+		$$ = ast.ReferOptionCascade
+		}
+	| setKeyword nullKeyword
+		{
+		$$ = ast.ReferOptionSetNull
+		}
+	| noKeyword actionKeyword
+		{
+		$$ = ast.ReferOptionNoAction
+		}
+	;
+
+OptViewCheckOption:
+	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -3703,7 +7570,7 @@ ViewCheckOptionOpt:
 // ALTER TABLE statement
 // See https://dev.mysql.com/doc/refman/5.7/en/alter-table.html
 AlterTableStmt:
-	alterKeyword IgnoreOpt tableKeyword TableName AlterTableSpecList
+	alterKeyword OptIgnore tableKeyword TableName AlterTableSpecList
 		{
 
 		stmt := &ast.AlterTableStmt{}
@@ -3713,7 +7580,7 @@ AlterTableStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| alterKeyword IgnoreOpt tableKeyword TableName analyzeKeyword partitionKeyword PartitionNameList BucketsOpt
+	| alterKeyword OptIgnore tableKeyword TableName analyzeKeyword partitionKeyword PartitionNameList OptBuckets
 		{
 
 		stmt := &ast.AnalyzeTableStmt{}
@@ -3724,7 +7591,7 @@ AlterTableStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| alterKeyword IgnoreOpt tableKeyword TableName analyzeKeyword partitionKeyword PartitionNameList indexKeyword IndexNameListOpt BucketsOpt
+	| alterKeyword OptIgnore tableKeyword TableName analyzeKeyword partitionKeyword PartitionNameList indexKeyword OptIndexNameList OptBuckets
 		{
 
 		stmt := &ast.AnalyzeTableStmt{}
@@ -3739,8 +7606,9 @@ AlterTableStmt:
 		}
 	;
 
-BucketsOpt:
+OptBuckets:
 	/* EMPTY */
+
 		{
 		$$ = uint64(0)
 		}
@@ -3750,8 +7618,9 @@ BucketsOpt:
 		}
 	;
 
-ExchangePartitionValidationOpt:
+OptExchangePartitionValidation:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -3762,7 +7631,7 @@ ExchangePartitionValidationOpt:
 	;
 
 AlterTableSpec:
-	AlterTableOptionListOpt
+	OptAlterTableOptionList
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -3772,7 +7641,7 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| convertKeyword toKeyword CharsetOrCharacterSet defaultKeyword CollationClauseOpt
+	| convertKeyword toKeyword CharsetOrCharacterSet defaultKeyword OptCollationClause
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -3796,7 +7665,7 @@ AlterTableSpec:
 		spec.SetSpan(yyVAL.span)
 
 		}
-	| convertKeyword toKeyword CharsetOrCharacterSet CharsetName CollationClauseOpt
+	| convertKeyword toKeyword CharsetOrCharacterSet CharsetName OptCollationClause
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -3804,7 +7673,7 @@ AlterTableSpec:
 		spec.CharsetConvert = true
 		charsetOption := &ast.TableOption{}
 		charsetOption.Tp = ast.TableOptionCharset
-		charsetOption.StrValue = charsetName($4.(lex.Ident))
+		charsetOption.StrValue = charsetName(syntaxIdentFromParts(yylex, $4, yyS[yypt-1].nameSpan))
 		spec.Options = []*ast.TableOption{charsetOption}
 
 		spec.Options[0].SetSpan(yyS[yypt-1].span)
@@ -3820,7 +7689,7 @@ AlterTableSpec:
 		spec.SetSpan(yyVAL.span)
 
 		}
-	| addKeyword ColumnKeywordOpt ColumnDef ColumnPositionOpt
+	| addKeyword OptColumnKeyword ColumnDef OptColumnPosition
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -3831,7 +7700,7 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| addKeyword ColumnKeywordOpt '(' ColumnDefList ')'
+	| addKeyword OptColumnKeyword '(' ColumnDefList ')'
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -3852,7 +7721,7 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| addKeyword partitionKeyword PartitionDefinitionListOpt
+	| addKeyword partitionKeyword OptPartitionDefinitionList
 		{
 
 		var defs []*ast.PartitionDefinition
@@ -3886,12 +7755,12 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| dropKeyword ColumnKeywordOpt ColumnName RestrictOrCascadeOpt
+	| dropKeyword OptColumnKeyword ColumnName OptRestrictOrCascade
 		{
 
 		spec := &ast.AlterTableSpec{}
 		spec.Tp = ast.AlterTableDropColumn
-		spec.OldColumnName = namePointer($3.(ast.QualifiedName))
+		spec.OldColumnName = namePointer(syntaxName($3.([]lex.Ident)...))
 		spec.ReferOpt = $4.(ast.ReferOptionType)
 		$$ = spec
 
@@ -3926,7 +7795,7 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| exchangeKeyword partitionKeyword Identifier withKeyword tableKeyword TableName ExchangePartitionValidationOpt
+	| exchangeKeyword partitionKeyword Identifier withKeyword tableKeyword TableName OptExchangePartitionValidation
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -4006,7 +7875,7 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| dropKeyword foreignKeyword keyKeyword IfExistsOpt Symbol
+	| dropKeyword foreignKeyword keyKeyword OptIfExists Symbol
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -4035,7 +7904,7 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| modifyKeyword ColumnKeywordOpt ColumnDef ColumnPositionOpt
+	| modifyKeyword OptColumnKeyword ColumnDef OptColumnPosition
 		{
 
 		spec := &ast.AlterTableSpec{}
@@ -4046,35 +7915,35 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| changeKeyword ColumnKeywordOpt ColumnName ColumnDef ColumnPositionOpt
+	| changeKeyword OptColumnKeyword ColumnName ColumnDef OptColumnPosition
 		{
 
 		spec := &ast.AlterTableSpec{}
 		spec.Tp = ast.AlterTableChangeColumn
-		spec.OldColumnName = namePointer($3.(ast.QualifiedName))
+		spec.OldColumnName = namePointer(syntaxName($3.([]lex.Ident)...))
 		spec.NewColumns = []*ast.ColumnDef{$4.(*ast.ColumnDef)}
 		spec.Position = $5.(*ast.ColumnPosition)
 		$$ = spec
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| alterKeyword ColumnKeywordOpt ColumnName setKeyword defaultKeyword SignedLiteral
+	| alterKeyword OptColumnKeyword ColumnName setKeyword defaultKeyword SignedLiteral
 		{
 
 		spec := &ast.AlterTableSpec{}
 		spec.Tp = ast.AlterTableAlterColumn
-		spec.OldColumnName = namePointer($3.(ast.QualifiedName))
+		spec.OldColumnName = namePointer(syntaxName($3.([]lex.Ident)...))
 		spec.Default = $6
 		$$ = spec
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| alterKeyword ColumnKeywordOpt ColumnName dropKeyword defaultKeyword
+	| alterKeyword OptColumnKeyword ColumnName dropKeyword defaultKeyword
 		{
 
 		spec := &ast.AlterTableSpec{}
 		spec.Tp = ast.AlterTableAlterColumn
-		spec.OldColumnName = namePointer($3.(ast.QualifiedName))
+		spec.OldColumnName = namePointer(syntaxName($3.([]lex.Ident)...))
 		$$ = spec
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
@@ -4125,8 +7994,8 @@ AlterTableSpec:
 
 		spec := &ast.AlterTableSpec{}
 		spec.Tp = ast.AlterTableRenameColumn
-		spec.OldColumnName = namePointer($3.(ast.QualifiedName))
-		spec.NewColumnName = namePointer($5.(ast.QualifiedName))
+		spec.OldColumnName = namePointer(syntaxName($3.([]lex.Ident)...))
+		spec.NewColumnName = namePointer(syntaxName($5.([]lex.Ident)...))
 		$$ = spec
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
@@ -4141,7 +8010,7 @@ AlterTableSpec:
 
 		$$.(*ast.AlterTableSpec).SetSpan(yyVAL.span)
 		}
-	| algorithmKeyword EqOpt AlterAlgorithm
+	| algorithmKeyword OptEq AlterAlgorithm
 		{
 
 		// Parse it and ignore it. Just for compatibility.
@@ -4183,8 +8052,9 @@ AlterAlgorithm:
 		}
 	;
 
-LockClauseOpt:
+OptLockClause:
 	/* EMPTY */
+
 		{
 
 		}
@@ -4218,23 +8088,26 @@ KeyOrIndex:
 	| indexKeyword
 	;
 
-KeyOrIndexOpt:
+OptKeyOrIndex:
 	/* EMPTY */
+
 		{
 
 		}
 	| KeyOrIndex
 	;
 
-ColumnKeywordOpt:
+OptColumnKeyword:
 	/* EMPTY */
+
 		{
 
 		}
 	| columnKeyword
 	;
 
-ColumnPositionOpt:
+OptColumnPosition:
+	/* EMPTY */
 		{
 
 		position := &ast.ColumnPosition{}
@@ -4255,7 +8128,7 @@ ColumnPositionOpt:
 
 		position := &ast.ColumnPosition{}
 		position.Tp = ast.ColumnPositionAfter
-		position.RelativeColumn = namePointer($2.(ast.QualifiedName))
+		position.RelativeColumn = namePointer(syntaxName($2.([]lex.Ident)...))
 		$$ = position
 
 		$$.(*ast.ColumnPosition).SetSpan(yyVAL.span)
@@ -4273,36 +8146,19 @@ AlterTableSpecList:
 		}
 	;
 
-PartitionNameList:
-	Identifier
-		{
-		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
-		}
-	| PartitionNameList ',' Identifier
-		{
-		$$ = append($1.([]lex.Ident), syntaxIdent(yylex, $3, yyS[yypt].span))
-		}
-	;
-
-ConstraintKeywordOpt:
+OptConstraintKeyword:
 	/* EMPTY */
+
 		{
-		$$ = nil
+		$$, yyVAL.nameSpan = "", loc.InvalidSpan()
 		}
 	| constraintKeyword
 		{
-		$$ = nil
+		$$, yyVAL.nameSpan = "", loc.InvalidSpan()
 		}
 	| constraintKeyword Symbol
 		{
-		$$ = syntaxIdent(yylex, $2.(string), yyS[yypt].span)
-		}
-	;
-
-Symbol:
-	Identifier
-		{
-		$$ = $1
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $2.(string), yyS[yypt].span)
 		}
 	;
 
@@ -4351,7 +8207,7 @@ DatabaseKeyword:
 
 // Object drops
 DropTableStmt:
-	dropKeyword TablePersistenceOpt TableOrTables IfExistsOpt TableNameList RestrictOrCascadeOpt
+	dropKeyword OptTablePersistence TableOrTables OptIfExists TableNameList OptRestrictOrCascade
 		{
 
 		stmt := &ast.DropTableStmt{}
@@ -4365,7 +8221,7 @@ DropTableStmt:
 	;
 
 DropViewStmt:
-	dropKeyword viewKeyword IfExistsOpt TableNameList RestrictOrCascadeOpt
+	dropKeyword viewKeyword OptIfExists TableNameList OptRestrictOrCascade
 		{
 
 		stmt := &ast.DropTableStmt{}
@@ -4379,7 +8235,7 @@ DropViewStmt:
 	;
 
 DropFunctionStmt:
-	dropKeyword functionKeyword IfExistsOpt TableName
+	dropKeyword functionKeyword OptIfExists TableName
 		{
 
 		stmt := &ast.DropFunctionStmt{}
@@ -4392,7 +8248,7 @@ DropFunctionStmt:
 	;
 
 DropProcedureStmt:
-	dropKeyword procedureKeyword IfExistsOpt TableName
+	dropKeyword procedureKeyword OptIfExists TableName
 		{
 
 		stmt := &ast.DropProcedureStmt{}
@@ -4405,7 +8261,7 @@ DropProcedureStmt:
 	;
 
 DropTriggerStmt:
-	dropKeyword triggerKeyword IfExistsOpt TableName
+	dropKeyword triggerKeyword OptIfExists TableName
 		{
 
 		stmt := &ast.DropTriggerStmt{}
@@ -4418,7 +8274,7 @@ DropTriggerStmt:
 	;
 
 DropEventStmt:
-	dropKeyword eventKeyword IfExistsOpt TableName
+	dropKeyword eventKeyword OptIfExists TableName
 		{
 
 		stmt := &ast.DropEventStmt{}
@@ -4430,23 +8286,9 @@ DropEventStmt:
 		}
 	;
 
-DropUserStmt:
-	dropKeyword userKeyword IfExistsOpt UsernameList
-		{
-
-		stmt := &ast.DropUserStmt{}
-		stmt.IsDropRole = false
-		stmt.IfExists = $3.(bool)
-		stmt.UserList = $4.([]*auth.UserIdentity)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
 // Index definitions
 CreateIndexStmt:
-	createKeyword UniqueOpt indexKeyword Identifier CreateIndexTypeOpt onKeyword TableName '(' IndexKeyPartList ')' IndexOptionListOpt LockClauseOpt
+	createKeyword OptUnique indexKeyword Identifier OptCreateIndexType onKeyword TableName '(' IndexKeyPartList ')' OptIndexOptions OptLockClause
 		{
 
 		var indexOption *ast.IndexOption
@@ -4475,8 +8317,9 @@ CreateIndexStmt:
 		}
 	;
 
-UniqueOpt:
+OptUnique:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -4487,11 +8330,11 @@ UniqueOpt:
 	;
 
 IndexColName:
-	ColumnName FieldLenOpt SortDirectionOpt
+	ColumnName OptFieldLen OptSortDirection
 		{
 
 		indexKeyPart := &ast.IndexKeyPart{}
-		indexKeyPart.BaseIndexKeyPart.Column = $1.(ast.QualifiedName)
+		indexKeyPart.BaseIndexKeyPart.Column = syntaxName($1.([]lex.Ident)...)
 		indexKeyPart.BaseIndexKeyPart.PrefixLength = typeLength($2.(*pkast.BaseLiteralExpr))
 		indexKeyPart.BaseIndexKeyPart.Desc = $3.(bool)
 
@@ -4502,7 +8345,7 @@ IndexColName:
 
 IndexKeyPart:
 	IndexColName
-	| '(' Expression ')'
+	| '(' Expr ')'
 		{
 
 		$2.SetSpan(yyS[yypt-1].span)
@@ -4542,7 +8385,7 @@ IndexColNameList:
 // CREATE VIEW OR REPLACE ALGORITHM = MERGE DEFINER="root@localhost" SQL SECURITY = definer view_name (col1,col2)
 // as select Col1,Col2 from table WITH LOCAL CHECK OPTION
 CreateViewStmt:
-	createKeyword OrReplaceOpt ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt viewKeyword ViewName ViewFieldListOpt asKeyword ViewSelect ViewCheckOptionOpt
+	createKeyword OptOrReplace OptViewAlgorithm OptDefinerClause OptViewSQLSecurity viewKeyword ViewName OptViewFieldList asKeyword ViewSelect OptViewCheckOption
 		{
 
 		startOffset := yyGetParser(yylex).startOffset(&yyS[yypt-1])
@@ -4577,7 +8420,7 @@ CreateViewStmt:
 	;
 
 AlterViewStmt:
-	alterKeyword ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt viewKeyword ViewName ViewFieldListOpt asKeyword ViewSelect ViewCheckOptionOpt
+	alterKeyword OptViewAlgorithm OptDefinerClause OptViewSQLSecurity viewKeyword ViewName OptViewFieldList asKeyword ViewSelect OptViewCheckOption
 		{
 
 		startOffset := yyGetParser(yylex).startOffset(&yyS[yypt-1])
@@ -4610,67 +8453,14 @@ AlterViewStmt:
 		}
 	;
 
-ViewSelect:
-	SelectStmt
-	| SetOprStmt
-	| WithSelectStmt
-	| ParenthesizedQueryStmt
-	;
-
 // Routine definitions
 // Stored programs: CREATE/ALTER FUNCTION|PROCEDURE|TRIGGER|EVENT
 CreateFunctionStmt:
-	createKeyword OrReplaceOpt ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt functionKeyword IfNotExistsOpt RoutineName FuncParams returnsKeyword rowKeyword typeKeyword ofKeyword TableName RoutineCharacteristicListOpt SpStmtOpt
-		{
-
-		if $3.(*model.ViewAlgorithm) != nil || $5.(*model.ViewSecurity) != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "ALGORITHM and SQL SECURITY are not valid for a function"))
-			return 1
-		}
-		body, _ := $16.(ast.StmtNode)
-		if body == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "a function body is required"))
-			return 1
-		}
-		stmt := &ast.CreateFunctionStmt{}
-		stmt.OrReplace = $2.(bool)
-		stmt.Definer = $4.(*auth.UserIdentity)
-		stmt.IfNotExists = $7.(bool)
-		stmt.Name = $8.(*ast.TableName)
-		stmt.Params = $9.([]*ast.FuncParam)
-		stmt.ReturnsRowType = $14.(*ast.TableName)
-		stmt.Characteristics = $15.(*ast.RoutineCharacteristics)
-		stmt.Body = body
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| createKeyword OrReplaceOpt ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt functionKeyword IfNotExistsOpt RoutineName FuncParams returnsKeyword Type RoutineCharacteristicListOpt SpStmtOpt
-		{
-
-		if $3.(*model.ViewAlgorithm) != nil || $5.(*model.ViewSecurity) != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "ALGORITHM and SQL SECURITY are not valid for a function"))
-			return 1
-		}
-		body, _ := $13.(ast.StmtNode)
-		if body == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "a function body is required"))
-			return 1
-		}
-		stmt := &ast.CreateFunctionStmt{}
-		stmt.OrReplace = $2.(bool)
-		stmt.Definer = $4.(*auth.UserIdentity)
-		stmt.IfNotExists = $7.(bool)
-		stmt.Name = $8.(*ast.TableName)
-		stmt.Params = $9.([]*ast.FuncParam)
-		stmt.ReturnType = $11.(*ast.TypeName)
-		stmt.Characteristics = $12.(*ast.RoutineCharacteristics)
-		stmt.Body = body
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| createKeyword OrReplaceOpt ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt functionKeyword IfNotExistsOpt TableName returnsKeyword UDFReturnType sonameKeyword stringLiteralToken
+	createKeyword OptOrReplace OptViewAlgorithm OptDefinerClause OptViewSQLSecurity functionKeyword OptIfNotExists RoutineName FuncParams returnsKeyword rowKeyword typeKeyword ofKeyword TableName OptRoutineCharacteristics OptSpStmt
+		{ if !buildFunctionRowReturn(yylex, $3, $5, $16, $2, $4, $7, $8, $9, $14, $15, yyVAL.span, &$$) { return 1 } }
+	| createKeyword OptOrReplace OptViewAlgorithm OptDefinerClause OptViewSQLSecurity functionKeyword OptIfNotExists RoutineName FuncParams returnsKeyword Type OptRoutineCharacteristics OptSpStmt
+		{ if !buildFunctionReturn(yylex, $3, $5, $13, $2, $4, $7, $8, $9, $11, $12, yyVAL.span, &$$) { return 1 } }
+	| createKeyword OptOrReplace OptViewAlgorithm OptDefinerClause OptViewSQLSecurity functionKeyword OptIfNotExists TableName returnsKeyword UDFReturnType sonameKeyword stringLiteralToken
 		{
 
 		stmt := &ast.CreateFunctionStmt{}
@@ -4683,7 +8473,7 @@ CreateFunctionStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| createKeyword aggregateKeyword functionKeyword IfNotExistsOpt TableName returnsKeyword UDFReturnType sonameKeyword stringLiteralToken
+	| createKeyword aggregateKeyword functionKeyword OptIfNotExists TableName returnsKeyword UDFReturnType sonameKeyword stringLiteralToken
 		{
 
 		stmt := &ast.CreateFunctionStmt{}
@@ -4710,34 +8500,12 @@ UDFReturnType:
 	;
 
 CreateProcedureStmt:
-	createKeyword OrReplaceOpt ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt procedureKeyword IfNotExistsOpt RoutineName FuncParams RoutineCharacteristicListOpt SpStmtOpt
-		{
-
-		if $3.(*model.ViewAlgorithm) != nil || $5.(*model.ViewSecurity) != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "ALGORITHM and SQL SECURITY are not valid for a procedure"))
-			return 1
-		}
-		body, _ := $11.(ast.StmtNode)
-		if body == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "a procedure body is required"))
-			return 1
-		}
-		stmt := &ast.CreateProcedureStmt{}
-		stmt.OrReplace = $2.(bool)
-		stmt.Definer = $4.(*auth.UserIdentity)
-		stmt.IfNotExists = $7.(bool)
-		stmt.Name = $8.(*ast.TableName)
-		stmt.Params = $9.([]*ast.FuncParam)
-		stmt.Characteristics = $10.(*ast.RoutineCharacteristics)
-		stmt.Body = body
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
+	createKeyword OptOrReplace OptViewAlgorithm OptDefinerClause OptViewSQLSecurity procedureKeyword OptIfNotExists RoutineName FuncParams OptRoutineCharacteristics OptSpStmt
+		{ if !buildProcedureDeclaration(yylex, $3, $5, $11, $2, $4, $7, $8, $9, $10, yyVAL.span, &$$) { return 1 } }
 	;
 
 ReturnStmt:
-	returnKeyword Expression
+	returnKeyword Expr
 		{
 
 		stmt := &ast.ReturnStmt{}
@@ -4748,8 +8516,9 @@ ReturnStmt:
 		}
 	;
 
-OrReplaceOpt:
+OptOrReplace:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -4759,8 +8528,9 @@ OrReplaceOpt:
 		}
 	;
 
-ViewAlgorithmOpt:
+OptViewAlgorithm:
 	/* EMPTY */
+
 		{
 		$$ = (*model.ViewAlgorithm)(nil)
 		}
@@ -4781,8 +8551,9 @@ ViewAlgorithmOpt:
 		}
 	;
 
-DefinerClauseOpt:
+OptDefinerClause:
 	/* EMPTY */
+
 		{
 		$$ = &auth.UserIdentity{CurrentUser: true}
 		}
@@ -4792,8 +8563,9 @@ DefinerClauseOpt:
 		}
 	;
 
-ViewSQLSecurityOpt:
+OptViewSQLSecurity:
 	/* EMPTY */
+
 		{
 		$$ = (*model.ViewSecurity)(nil)
 		}
@@ -4809,32 +8581,3035 @@ ViewSQLSecurityOpt:
 		}
 	;
 
-ViewName:
-	TableName
+Constraint:
+	OptConstraintKeyword ConstraintElem
 		{
-		$$ = $1.(*ast.TableName)
+		constraint := $2.(*ast.Constraint)
+		if yyS[yypt-1].nameSpan != loc.InvalidSpan() {
+			constraint.Name = syntaxIdentFromParts(yylex, $1, yyS[yypt-1].nameSpan)
+		}
+		constraint.SetSpan(yyVAL.span)
+		$$ = constraint
 		}
 	;
 
-ViewFieldListOpt:
+OptCharacterTypeModifiers:
 	/* EMPTY */
+	%prec emptyPrecedence
+		{
+
+		modifiers := &ast.OptBinary{}
+		modifiers.IsBinary = false
+		modifiers.Charset = lex.Ident{}
+		$$ = modifiers
+		}
+	| binaryKeyword OptTypeCharsetClause
+		{
+
+		modifiers := &ast.OptBinary{}
+		modifiers.IsBinary = true
+		modifiers.Charset = syntaxIdentFromParts(yylex, $2, yyS[yypt].nameSpan)
+		$$ = modifiers
+		}
+	| CharsetOrCharacterSet CharsetName OptBinaryModifier
+		{
+
+		modifiers := &ast.OptBinary{}
+		modifiers.IsBinary = $3.(bool)
+		modifiers.Charset = syntaxIdentFromParts(yylex, $2, yyS[yypt-1].nameSpan)
+		$$ = modifiers
+		}
+	;
+
+OptTypeCharsetClause:
+	/* EMPTY */
+
+		{
+		$$, yyVAL.nameSpan = "", loc.Span{}
+		}
+	| CharsetOrCharacterSet CharsetName
+		{
+		$$, yyVAL.nameSpan = $2, yyS[yypt].nameSpan
+		}
+	;
+
+CharsetOrCharacterSet:
+	characterKeyword setKeyword
+	| charsetKeyword
+	;
+
+OptRestrictOrCascade:
+	/* EMPTY */
+
+		{
+		$$ = ast.ReferOptionNoOption
+		}
+	| restrictKeyword
+		{
+		$$ = ast.ReferOptionRestrict
+		}
+	| cascadeKeyword
+		{
+		$$ = ast.ReferOptionCascade
+		}
+	;
+
+ColumnDefList:
+	ColumnDef
+		{
+		$$ = []*ast.ColumnDef{$1.(*ast.ColumnDef)}
+		}
+	| ColumnDefList ',' ColumnDef
+		{
+		$$ = append($1.([]*ast.ColumnDef), $3.(*ast.ColumnDef))
+		}
+	;
+
+// CREATE DATABASE statement
+// CREATE {DATABASE | SCHEMA} [IF NOT EXISTS] db_name
+// [create_specification] ...
+// create_specification:
+// [DEFAULT] CHARACTER SET [=] charset_name
+// | [DEFAULT] COLLATE [=] collation_name
+CreateDatabaseStmt:
+	createKeyword DatabaseKeyword OptIfNotExists DBName OptDatabaseOptionList
+		{
+
+		stmt := &ast.CreateDatabaseStmt{}
+		stmt.IfNotExists = $3.(bool)
+		stmt.Name = syntaxIdent(yylex, $4.(string), yyS[yypt-1].span)
+		stmt.Options = $5.([]*ast.DatabaseOption)
+
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	;
+
+// AlterDatabaseStmt
+// See https://dev.mysql.com/doc/refman/5.7/en/alter-database.html
+// 'ALTER DATABASE ... UPGRADE DATA DIRECTORY NAME' is not supported yet.
+// ALTER {DATABASE | SCHEMA} [db_name]
+// alter_specification ...
+// alter_specification:
+// [DEFAULT] CHARACTER SET [=] charset_name
+// | [DEFAULT] COLLATE [=] collation_name
+AlterDatabaseStmt:
+	alterKeyword DatabaseKeyword DBName DatabaseOptionList
+		{
+
+		stmt := &ast.AlterDatabaseStmt{}
+		stmt.Name = syntaxIdent(yylex, $3.(string), yyS[yypt-1].span)
+		stmt.AlterDefaultDatabase = false
+		stmt.Options = $4.([]*ast.DatabaseOption)
+
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	| alterKeyword DatabaseKeyword DatabaseOptionList
+		{
+
+		stmt := &ast.AlterDatabaseStmt{}
+		stmt.Name = lex.Ident{Span: loc.InvalidSpan()}
+		stmt.AlterDefaultDatabase = true
+		stmt.Options = $3.([]*ast.DatabaseOption)
+
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	;
+
+DropDatabaseStmt:
+	dropKeyword DatabaseKeyword OptIfExists DBName
+		{
+
+		stmt := &ast.DropDatabaseStmt{}
+		stmt.IfExists = $3.(bool)
+		stmt.Name = syntaxIdent(yylex, $4.(string), yyS[yypt].span)
+
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	;
+
+DropIndexStmt:
+	dropKeyword indexKeyword OptIfExists Identifier onKeyword TableName
+		{
+
+		stmt := &ast.DropIndexStmt{}
+		stmt.IfExists = $3.(bool)
+		stmt.IndexName = syntaxIdent(yylex, $4, yyS[yypt-2].span)
+		stmt.Table = $6.(*ast.TableName)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+CreateSequenceStmt:
+	createKeyword OptOrReplace OptTablePersistence sequenceKeyword OptIfNotExists TableName OptSequenceOptionList
+		{
+
+		stmt := &ast.CreateSequenceStmt{}
+		stmt.OrReplace = $2.(bool)
+		stmt.Temporary = $3.(bool)
+		stmt.IfNotExists = $5.(bool)
+		stmt.Name = $6.(*ast.TableName)
+		stmt.Options = $7.([]*ast.SequenceOption)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+DropSequenceStmt:
+	dropKeyword sequenceKeyword OptIfExists TableNameList
+		{
+
+		stmt := &ast.DropSequenceStmt{}
+		stmt.IfExists = $3.(bool)
+		stmt.Names = $4.([]*ast.TableName)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+OptSequenceOptionList:
+	/* EMPTY */
+		{
+
+		$$ = []*ast.SequenceOption{}
+		}
+	| OptSequenceOptionList SequenceOption
+		{
+		$$ = append($1.([]*ast.SequenceOption), $2.(*ast.SequenceOption))
+		}
+	;
+
+SequenceOption:
+	asKeyword IntegerType OptNumericTypeOptionList
+		{
+
+		tp := newSyntaxType($2.(byte))
+		for _, opt := range $3.([]*ast.TypeOpt) {
+			if opt.IsUnsigned {
+				tp.Unsigned = true
+			}
+			if opt.IsZerofill {
+				tp.Zerofill = true
+			}
+		}
+		tp.SetSpan(yyVAL.span)
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionAs
+		option.Type = tp
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| incrementKeyword byKeyword SequenceSignedInt
+		{
+		option := makeSequenceOption(ast.SequenceOptionIncrement, $3)
+		option.SetSpan(yyVAL.span)
+		$$ = option
+		}
+	| incrementKeyword OptEq SequenceSignedInt
+		{
+		option := makeSequenceOption(ast.SequenceOptionIncrement, $3)
+		option.SetSpan(yyVAL.span)
+		$$ = option
+		}
+	| minvalueKeyword OptEq SequenceBoundValue
+		{
+		option := makeSequenceOption(ast.SequenceOptionMinValue, $3)
+		option.SetSpan(yyVAL.span)
+		$$ = option
+		}
+	| noKeyword minvalueKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionNoMinValue
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| nominvalueKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionNoMinValue
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| maxvalueKeyword OptEq SequenceBoundValue
+		{
+		option := makeSequenceOption(ast.SequenceOptionMaxValue, $3)
+		option.SetSpan(yyVAL.span)
+		$$ = option
+		}
+	| noKeyword maxvalueKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionNoMaxValue
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| nomaxvalueKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionNoMaxValue
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| startKeyword withKeyword SequenceStartValue
+		{
+		option := makeSequenceOption(ast.SequenceOptionStart, $3)
+		option.SetSpan(yyVAL.span)
+		$$ = option
+		}
+	| startKeyword OptEq SequenceStartValue
+		{
+		option := makeSequenceOption(ast.SequenceOptionStart, $3)
+		option.SetSpan(yyVAL.span)
+		$$ = option
+		}
+	| cacheKeyword OptEq SequenceSignedInt
+		{
+		option := makeSequenceOption(ast.SequenceOptionCache, $3)
+		option.SetSpan(yyVAL.span)
+		$$ = option
+		}
+	| nocacheKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionNoCache
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| cycleKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionCycle
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| noKeyword cycleKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionNoCycle
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	| nocycleKeyword
+		{
+
+		option := &ast.SequenceOption{}
+		option.Tp = ast.SequenceOptionNoCycle
+		$$ = option
+
+		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
+		}
+	;
+
+SequenceSignedInt:
+	integerLiteralToken
+		{ if !buildSequenceSignedLiteral(yylex, $1, false, yyS[yypt].span, &$$) { return 1 } }
+	| '+' integerLiteralToken
+		{ if !buildSequenceSignedLiteral(yylex, $2, false, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End}, &$$) { return 1 } }
+	| '-' integerLiteralToken
+		{ if !buildSequenceSignedLiteral(yylex, $2, true, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End}, &$$) { return 1 } }
+	;
+
+SequenceStartValue:
+	integerLiteralToken
+		{
+		$$ = numericLiteral(yylex, $1, yyS[yypt].span)
+		}
+	| '+' integerLiteralToken
+		{
+		$$ = numericLiteral(yylex, $2, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End})
+		}
+	| '-' integerLiteralToken
+		{ if !buildSequenceSignedLiteral(yylex, $2, true, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End}, &$$) { return 1 } }
+	;
+
+SequenceBoundValue:
+	NumLiteral
+		{
+		$$ = $1.(ast.ExprNode)
+		}
+	| '+' NumLiteral
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Plus)
+		expr.BaseUnaryExpr.Expr = $2.(ast.ExprNode)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| '-' NumLiteral
+		{
+
+		expr := &ast.UnaryOperationExpr{}
+		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Minus)
+		expr.BaseUnaryExpr.Expr = $2.(ast.ExprNode)
+		$$ = expr
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+OptIfExists:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| ifKeyword existsKeyword
+		{
+		$$ = true
+		}
+	;
+
+OptIfNotExists:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| ifKeyword notKeyword existsKeyword
+		{
+		$$ = true
+		}
+	;
+
+//"index name"
+OptIndexOptions:
+	/* EMPTY */
+
 		{
 		$$ = nil
 		}
-	| '(' ColumnList ')'
+	| OptIndexOptions IndexOption
 		{
-		$$ = $2.([]lex.Ident)
+		// Merge the options
+		if $1 == nil {
+			$$ = $2
+		} else {
+			mergedOptions := $1.(*ast.IndexOption)
+			nextOption := $2.(*ast.IndexOption)
+			if len(nextOption.Comment) > 0 {
+				mergedOptions.Comment = nextOption.Comment
+			} else if nextOption.Tp != 0 {
+				mergedOptions.Tp = nextOption.Tp
+			} else if nextOption.KeyBlockSize > 0 {
+				mergedOptions.KeyBlockSize = nextOption.KeyBlockSize
+			}
+			$$ = mergedOptions
+		}
+		}
+	;
+
+IndexOption:
+	keyBlockSizeKeyword OptEq LengthNum
+		{
+
+		option := &ast.IndexOption{}
+		option.KeyBlockSize = $3.(uint64)
+		$$ = option
+
+		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
+		}
+	| IndexType
+		{
+
+		option := &ast.IndexOption{}
+		option.Tp = $1.(model.IndexType)
+		$$ = option
+
+		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
+		}
+	| typeKeyword btreeKeyword
+		{
+
+		option := &ast.IndexOption{}
+		option.Tp = model.IndexTypeBtree
+		$$ = option
+
+		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
+		}
+	| typeKeyword hashKeyword
+		{
+
+		option := &ast.IndexOption{}
+		option.Tp = model.IndexTypeHash
+		$$ = option
+
+		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
+		}
+	| typeKeyword rtreeKeyword
+		{
+
+		option := &ast.IndexOption{}
+		option.Tp = model.IndexTypeRtree
+		$$ = option
+
+		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
+		}
+	| commentKeyword stringLiteralToken
+		{
+
+		option := &ast.IndexOption{}
+		option.Comment = $2
+		$$ = option
+
+		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
+		}
+	;
+
+IndexType:
+	usingKeyword btreeKeyword
+		{
+		$$ = model.IndexTypeBtree
+		}
+	| usingKeyword hashKeyword
+		{
+		$$ = model.IndexTypeHash
+		}
+	| usingKeyword rtreeKeyword
+		{
+		$$ = model.IndexTypeRtree
+		}
+	;
+
+OptIndexType:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| IndexType
+		{
+		$$ = $1
+		}
+	;
+
+OptCreateIndexType:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| IndexType
+		{
+		$$ = $1
+		}
+	| typeKeyword btreeKeyword
+		{
+		$$ = model.IndexTypeBtree
+		}
+	| typeKeyword hashKeyword
+		{
+		$$ = model.IndexTypeHash
+		}
+	| typeKeyword rtreeKeyword
+		{
+		$$ = model.IndexTypeRtree
+		}
+	;
+
+CastType:
+	binaryKeyword OptFieldLen
+		{
+		typeName := ast.NewTypeName("BINARY")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| charKeyword OptFieldLen OptCharacterTypeModifiers
+		{
+		typeName := ast.NewTypeName("CHAR")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		typeName.Charset = $3.(*ast.OptBinary).Charset
+		typeName.Binary = $3.(*ast.OptBinary).IsBinary
+		$$ = typeName
+		}
+	| varcharKeyword FieldLen OptCharacterTypeModifiers
+		{
+		typeName := ast.NewTypeName("VARCHAR")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		typeName.Charset = $3.(*ast.OptBinary).Charset
+		typeName.Binary = $3.(*ast.OptBinary).IsBinary
+		$$ = typeName
+		}
+	| dateKeyword
+		{
+		$$ = ast.NewTypeName("DATE")
+		}
+	| CastDatetimeType
+	| decimalKeyword OptNumericPrecision
+		{
+		typeName := ast.NewTypeName("DECIMAL")
+		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
+		$$ = typeName
+		}
+	| FloatingPointType OptNumericPrecision
+		{
+		typeName := newSyntaxType($1.(byte))
+		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
+		$$ = typeName
+		}
+	| timeKeyword OptCastPrecision
+		{
+		$$ = temporalCastType(mysql.TypeDuration, $2.(*pkast.BaseLiteralExpr))
+		}
+	| intervalKeyword daySecondKeyword OptCastPrecision
+		{
+		typeName := ast.NewTypeName("INTERVAL DAY_SECOND")
+		typeName.Modifiers = typeModifiers($3.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| intKeyword
+		{
+		$$ = ast.NewTypeName("INT")
+		}
+	| integerKeyword
+		{
+		$$ = ast.NewTypeName("INTEGER")
+		}
+	| signedKeyword OptIntegerKeyword
+		{
+		$$ = ast.NewTypeName("SIGNED")
+		}
+	| unsignedKeyword OptIntegerKeyword
+		{
+		$$ = ast.NewTypeName("UNSIGNED")
+		}
+	| jsonKeyword
+		{
+		$$ = ast.NewTypeName("JSON")
+		}
+	| yearKeyword
+		{
+		$$ = ast.NewTypeName("YEAR")
+		}
+	;
+
+CastDatetimeType:
+	datetimeKeyword OptCastPrecision
+		{
+		$$ = temporalCastType(mysql.TypeDatetime, $2.(*pkast.BaseLiteralExpr))
+		}
+	;
+
+OptCastPrecision:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = (*pkast.BaseLiteralExpr)(nil)
+		}
+	| '(' LengthNum ')'
+		{
+		$$ = typeLiteral(yylex, pkast.LiteralInteger, fmt.Sprintf("%d", $2.(uint64)), yyS[yypt-1].span)
+		}
+	;
+
+CastTimeZone:
+	atKeyword localKeyword
+		{
+
+		castTimeZone := &ast.CastTimeZone{}
+		castTimeZone.Local = true
+		$$ = castTimeZone
+		}
+	| atKeyword timeKeyword zoneKeyword stringLiteralToken
+		{
+
+		castTimeZone := &ast.CastTimeZone{}
+		castTimeZone.Expr = stringLiteral(yylex, $4, yyS[yypt].span)
+		$$ = castTimeZone
+		}
+	| atKeyword timeKeyword zoneKeyword intervalKeyword stringLiteralToken
+		{
+
+		castTimeZone := &ast.CastTimeZone{}
+		castTimeZone.Expr = stringLiteral(yylex, $5, yyS[yypt].span)
+		castTimeZone.Interval = true
+		$$ = castTimeZone
+		}
+	;
+
+// Type names
+// Type Begin
+Type:
+	NumericType
+		{
+		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
+		}
+	| StringType
+		{
+		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
+		}
+	| DateAndTimeType
+		{
+		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
+		}
+	| SpatialType
+		{
+		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
+		}
+	;
+
+SpatialType:
+	geometryKeyword
+		{
+		$$ = ast.NewTypeName("GEOMETRY")
+		}
+	| pointKeyword
+		{
+		$$ = ast.NewTypeName("POINT")
+		}
+	| linestringKeyword
+		{
+		$$ = ast.NewTypeName("LINESTRING")
+		}
+	| polygonKeyword
+		{
+		$$ = ast.NewTypeName("POLYGON")
+		}
+	| multipointKeyword
+		{
+		$$ = ast.NewTypeName("MULTIPOINT")
+		}
+	| multilinestringKeyword
+		{
+		$$ = ast.NewTypeName("MULTILINESTRING")
+		}
+	| multipolygonKeyword
+		{
+		$$ = ast.NewTypeName("MULTIPOLYGON")
+		}
+	| geometrycollectionKeyword
+		{
+		$$ = ast.NewTypeName("GEOMETRYCOLLECTION")
+		}
+	;
+
+NumericType:
+	IntegerType OptFieldLen OptNumericTypeOptionList
+		{
+		typeName := newSyntaxType($1.(byte))
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		for _, o := range $3.([]*ast.TypeOpt) {
+			if o.IsUnsigned {
+				typeName.Unsigned = true
+			}
+			if o.IsZerofill {
+				typeName.Zerofill = true
+			}
+		}
+		$$ = typeName
+		}
+	| BooleanType OptNumericTypeOptionList
+		{
+		typeName := ast.NewTypeName("BOOL")
+		for _, o := range $2.([]*ast.TypeOpt) {
+			if o.IsUnsigned {
+				typeName.Unsigned = true
+			}
+			if o.IsZerofill {
+				typeName.Zerofill = true
+			}
+		}
+		$$ = typeName
+		}
+	| FixedPointType OptNumericPrecision OptNumericTypeOptionList
+		{
+		typeName := newSyntaxType($1.(byte))
+		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
+		for _, o := range $3.([]*ast.TypeOpt) {
+			if o.IsUnsigned {
+				typeName.Unsigned = true
+			}
+			if o.IsZerofill {
+				typeName.Zerofill = true
+			}
+		}
+		$$ = typeName
+		}
+	| FloatingPointType OptNumericPrecision OptNumericTypeOptionList
+		{
+		typeName := newSyntaxType($1.(byte))
+		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
+		for _, o := range $3.([]*ast.TypeOpt) {
+			if o.IsUnsigned {
+				typeName.Unsigned = true
+			}
+			if o.IsZerofill {
+				typeName.Zerofill = true
+			}
+		}
+		$$ = typeName
+		}
+	| BitValueType OptFieldLen
+		{
+		core := $2.(*pkast.BaseLiteralExpr)
+		length := typeLength(core)
+		if length < 1 {
+			if core == nil {
+				core = typeLiteral(yylex, pkast.LiteralInteger, "1", loc.InvalidSpan())
+			} else {
+				core.Value = "1"
+			}
+		} else if length > 64 {
+			yyAppendErr(yylex, ErrTooBigDisplayWidth.GenWithStackByArgs(length))
+		}
+		$$ = newSyntaxType($1.(byte))
+		$$.(*ast.TypeName).Modifiers = typeModifiers(core)
+		}
+	;
+
+IntegerType:
+	tinyintKeyword
+		{
+		$$ = mysql.TypeTiny
+		}
+	| smallintKeyword
+		{
+		$$ = mysql.TypeShort
+		}
+	| mediumintKeyword
+		{
+		$$ = mysql.TypeInt24
+		}
+	| intKeyword
+		{
+		$$ = mysql.TypeLong
+		}
+	| int1Keyword
+		{
+		$$ = mysql.TypeTiny
+		}
+	| int2Keyword
+		{
+		$$ = mysql.TypeShort
+		}
+	| int3Keyword
+		{
+		$$ = mysql.TypeInt24
+		}
+	| int4Keyword
+		{
+		$$ = mysql.TypeLong
+		}
+	| int8Keyword
+		{
+		$$ = mysql.TypeLonglong
+		}
+	| integerKeyword
+		{
+		$$ = mysql.TypeLong
+		}
+	| bigintKeyword
+		{
+		$$ = mysql.TypeLonglong
+		}
+	| longKeyword
+		{
+		// MariaDB accepts bare LONG as a column type (BIGINT).
+		$$ = mysql.TypeLonglong
+		}
+	;
+
+BooleanType:
+	boolKeyword
+		{
+		$$ = mysql.TypeTiny
+		}
+	| booleanKeyword
+		{
+		$$ = mysql.TypeTiny
+		}
+	;
+
+OptIntegerKeyword:
+	/* EMPTY */
+		{
+
+		}
+	| integerKeyword
+	| intKeyword
+	;
+
+FixedPointType:
+	decimalKeyword
+		{
+		$$ = mysql.TypeNewDecimal
+		}
+	| numericKeyword
+		{
+		$$ = mysql.TypeNewDecimal
+		}
+	;
+
+FloatingPointType:
+	floatKeyword
+		{
+		$$ = mysql.TypeFloat
+		}
+	| realKeyword
+		{
+		if yyGetParser(yylex).lexer.GetSQLMode().HasRealAsFloatMode() {
+			$$ = mysql.TypeFloat
+		} else {
+			$$ = mysql.TypeDouble
+		}
+		}
+	| doubleKeyword
+		{
+		$$ = mysql.TypeDouble
+		}
+	| doubleKeyword precisionKeyword
+		{
+		$$ = mysql.TypeDouble
+		}
+	;
+
+BitValueType:
+	bitKeyword
+		{
+		$$ = mysql.TypeBit
+		}
+	;
+
+StringType:
+	charKeyword FieldLen OptCharacterTypeModifiers
+		{
+		typeName := ast.NewTypeName("CHAR")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		typeName.Charset = $3.(*ast.OptBinary).Charset
+		typeName.Binary = $3.(*ast.OptBinary).IsBinary
+		$$ = typeName
+		}
+	| charKeyword OptCharacterTypeModifiers
+		{
+		typeName := ast.NewTypeName("CHAR")
+		typeName.Charset = $2.(*ast.OptBinary).Charset
+		typeName.Binary = $2.(*ast.OptBinary).IsBinary
+		$$ = typeName
+		}
+	| Varchar FieldLen OptCharacterTypeModifiers
+		{
+		typeName := ast.NewTypeName("VARCHAR")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		typeName.Charset = $3.(*ast.OptBinary).Charset
+		typeName.Binary = $3.(*ast.OptBinary).IsBinary
+		$$ = typeName
+		}
+	| binaryKeyword OptFieldLen
+		{
+		typeName := ast.NewTypeName("BINARY")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| varbinaryKeyword FieldLen
+		{
+		typeName := ast.NewTypeName("VARBINARY")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| BlobType
+		{
+		$$ = $1.(*ast.TypeName)
+		}
+	| TextType OptCharacterTypeModifiers
+		{
+		typeName := $1.(*ast.TypeName)
+		typeName.Charset = $2.(*ast.OptBinary).Charset
+		typeName.Binary = $2.(*ast.OptBinary).IsBinary
+		$$ = typeName
+		}
+	| enumKeyword '(' StringList ')' OptTypeCharsetClause
+		{
+		$$ = ast.NewTypeName("ENUM")
+		$$.(*ast.TypeName).Modifiers = typeModifiers($3.([]*pkast.BaseLiteralExpr)...)
+		$$.(*ast.TypeName).Charset = syntaxIdentFromParts(yylex, $5, yyS[yypt].nameSpan)
+		}
+	| setKeyword '(' StringList ')' OptTypeCharsetClause
+		{
+		$$ = ast.NewTypeName("SET")
+		$$.(*ast.TypeName).Modifiers = typeModifiers($3.([]*pkast.BaseLiteralExpr)...)
+		$$.(*ast.TypeName).Charset = syntaxIdentFromParts(yylex, $5, yyS[yypt].nameSpan)
+		}
+	| jsonKeyword
+		{
+		$$ = ast.NewTypeName("JSON")
+		}
+	| uuidKeyword
+		{
+		$$ = ast.NewTypeName("UUID")
+		}
+	| inet4Keyword
+		{
+		$$ = ast.NewTypeName("INET4")
+		}
+	| inet6Keyword
+		{
+		$$ = ast.NewTypeName("INET6")
+		}
+	;
+
+Varchar:
+	varcharKeyword
+	;
+
+BlobType:
+	tinyblobKeyword
+		{
+		$$ = ast.NewTypeName("TINYBLOB")
+		}
+	| blobKeyword OptFieldLen
+		{
+		typeName := ast.NewTypeName("BLOB")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| mediumblobKeyword
+		{
+		$$ = ast.NewTypeName("MEDIUMBLOB")
+		}
+	| longblobKeyword
+		{
+		$$ = ast.NewTypeName("LONGBLOB")
+		}
+	;
+
+TextType:
+	tinytextKeyword
+		{
+		$$ = ast.NewTypeName("TINYTEXT")
+		}
+	| textKeyword OptFieldLen
+		{
+		typeName := ast.NewTypeName("TEXT")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| mediumtextKeyword
+		{
+		$$ = ast.NewTypeName("MEDIUMTEXT")
+		}
+	| longtextKeyword
+		{
+		$$ = ast.NewTypeName("LONGTEXT")
+		}
+	| longKeyword varcharKeyword
+		{
+		$$ = ast.NewTypeName("MEDIUMTEXT")
+		}
+	| longKeyword byteKeyword
+		{
+		$$ = ast.NewTypeName("LONGTEXT")
+		}
+	;
+
+DateAndTimeType:
+	dateKeyword
+		{
+		$$ = ast.NewTypeName("DATE")
+		}
+	| datetimeKeyword OptFieldLen
+		{
+		typeName := ast.NewTypeName("DATETIME")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| timestampKeyword OptFieldLen
+		{
+		typeName := ast.NewTypeName("TIMESTAMP")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| timeKeyword OptFieldLen
+		{
+		typeName := ast.NewTypeName("TIME")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	| yearKeyword OptYearLen OptNumericTypeOptionList
+		{
+		typeName := ast.NewTypeName("YEAR")
+		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
+		$$ = typeName
+		}
+	;
+
+FieldLen:
+	'(' LengthNum ')'
+		{ if !buildFieldLength(yylex, $2, yyS[yypt-1].span, &$$) { return 1 } }
+	;
+
+OptFieldLen:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = (*pkast.BaseLiteralExpr)(nil)
+		}
+	| FieldLen
+		{
+		$$ = $1.(*pkast.BaseLiteralExpr)
+		}
+	;
+
+/* YEAR display width tolerating overflowed numeric literals: the lexer falls
+   back to a decimal literal for 20+ digit numbers, and MariaDB accepts such
+   YEAR(n) forms at parse time. */
+OptYearLen:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = (*pkast.BaseLiteralExpr)(nil)
+		}
+	| FieldLen
+		{
+		$$ = $1.(*pkast.BaseLiteralExpr)
+		}
+	| '(' decimalLiteralToken ')'
+		{
+		$$ = (*pkast.BaseLiteralExpr)(nil)
+		}
+	;
+
+NumericTypeOption:
+	unsignedKeyword
+		{
+
+		typeOpt := &ast.TypeOpt{}
+		typeOpt.IsUnsigned = true
+		$$ = typeOpt
+		}
+	| signedKeyword
+		{
+
+		typeOpt := &ast.TypeOpt{}
+		typeOpt.IsUnsigned = false
+		$$ = typeOpt
+		}
+	| zerofillKeyword
+		{
+
+		typeOpt := &ast.TypeOpt{}
+		typeOpt.IsZerofill = true
+		typeOpt.IsUnsigned = true
+		$$ = typeOpt
+		}
+	;
+
+OptNumericTypeOptionList:
+	/* EMPTY */
+
+		{
+		$$ = []*ast.TypeOpt{}
+		}
+	| OptNumericTypeOptionList NumericTypeOption
+		{
+		$$ = append($1.([]*ast.TypeOpt), $2.(*ast.TypeOpt))
+		}
+	;
+
+OptNumericPrecision:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = []*pkast.BaseLiteralExpr(nil)
+		}
+	| FieldLen
+		{
+		$$ = []*pkast.BaseLiteralExpr{$1.(*pkast.BaseLiteralExpr)}
+		}
+	| Precision
+		{
+		$$ = $1.([]*pkast.BaseLiteralExpr)
+		}
+	;
+
+Precision:
+	'(' LengthNum ',' LengthNum ')'
+		{ if !buildNumericPrecision(yylex, $2, $4, yyS[yypt-3].span, yyS[yypt-1].span, &$$) { return 1 } }
+	;
+
+OptBinaryModifier:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| binaryKeyword
+		{
+		$$ = true
+		}
+	;
+
+RowFormat:
+	rowFormatKeyword OptEq defaultKeyword
+		{
+		$$ = ast.RowFormatDefault
+		}
+	| rowFormatKeyword OptEq dynamicKeyword
+		{
+		$$ = ast.RowFormatDynamic
+		}
+	| rowFormatKeyword OptEq fixedKeyword
+		{
+		$$ = ast.RowFormatFixed
+		}
+	| rowFormatKeyword OptEq compressedKeyword
+		{
+		$$ = ast.RowFormatCompressed
+		}
+	| rowFormatKeyword OptEq redundantKeyword
+		{
+		$$ = ast.RowFormatRedundant
+		}
+	| rowFormatKeyword OptEq compactKeyword
+		{
+		$$ = ast.RowFormatCompact
+		}
+	| rowFormatKeyword OptEq tokudbDefaultKeyword
+		{
+		$$ = ast.TokuDBRowFormatDefault
+		}
+	| rowFormatKeyword OptEq tokudbFastKeyword
+		{
+		$$ = ast.TokuDBRowFormatFast
+		}
+	| rowFormatKeyword OptEq tokudbSmallKeyword
+		{
+		$$ = ast.TokuDBRowFormatSmall
+		}
+	| rowFormatKeyword OptEq tokudbZlibKeyword
+		{
+		$$ = ast.TokuDBRowFormatZlib
+		}
+	| rowFormatKeyword OptEq tokudbQuicklzKeyword
+		{
+		$$ = ast.TokuDBRowFormatQuickLZ
+		}
+	| rowFormatKeyword OptEq tokudbLzmaKeyword
+		{
+		$$ = ast.TokuDBRowFormatLzma
+		}
+	| rowFormatKeyword OptEq tokudbSnappyKeyword
+		{
+		$$ = ast.TokuDBRowFormatSnappy
+		}
+	| rowFormatKeyword OptEq tokudbUncompressedKeyword
+		{
+		$$ = ast.TokuDBRowFormatUncompressed
+		}
+	;
+
+OptSpStmt:
+	/* EMPTY */
+		{
+
+		$$ = (ast.StmtNode)(nil)
+		}
+	| SpStmt
+		{
+		$$ = $1
+		}
+	;
+
+SpStmt:
+	SpBeginStmt
+	| SpIfStmt
+	| SpCaseStmt
+	| SpWhileStmt
+	| SpRepeatStmt
+	| SpLoopStmt
+	| SpForStmt
+	| SpLeaveStmt
+	| SpIterateStmt
+	| SpDeclareStmt
+	| SpOpenStmt
+	| SpCloseStmt
+	| SpFetchStmt
+	| SpSignalStmt
+	| SpResignalStmt
+	| SpStartTransactionStmt
+	| AlterTableStmt
+	| AlterDatabaseStmt
+	| AlterUserStmt
+	| AlterFunctionStmt
+	| AlterProcedureStmt
+	| AlterEventStmt
+	| AlterViewStmt
+	| AnalyzeTableStmt
+	| BinlogStmt
+	| CommitStmt
+	| CallStmt
+	| DeallocateStmt
+	| DeleteStmt
+	| ExecuteStmt
+	| ExplainStmt
+	| CreateDatabaseStmt
+	| CreateIndexStmt
+	| CreateTableStmt
+	| CreateFunctionStmt
+	| CreateProcedureStmt
+	| CreateTriggerStmt
+	| CreateEventStmt
+	| CreateViewStmt
+	| CreateUserStmt
+	| CreateRoleStmt
+	| DoStmt
+	| DropDatabaseStmt
+	| DropIndexStmt
+	| DropTableStmt
+	| DropViewStmt
+	| DropFunctionStmt
+	| DropProcedureStmt
+	| DropTriggerStmt
+	| DropEventStmt
+	| DropUserStmt
+	| DropRoleStmt
+	| FlushStmt
+	| GrantStmt
+	| GrantRoleStmt
+	| InsertStmt
+	| KillStmt
+	| LoadDataStmt
+	| ChangeMasterStmt
+	| ReplicaControlStmt
+	| ResetStmt
+	| ShutdownStmt
+	| HandlerStmt
+	| CacheIndexStmt
+	| LoadIndexStmt
+	| LoadXMLStmt
+	| RenameUserStmt
+	| ImportTableStmt
+	| InstallPluginStmt
+	| UninstallPluginStmt
+	| InstallComponentStmt
+	| UninstallComponentStmt
+	| CloneStmt
+	| GetDiagnosticsStmt
+	| PrepareStmt
+	| RollbackStmt
+	| SavepointStmt
+	| ReleaseSavepointStmt
+	| ValuesStmt
+	| ValuesSetOpStmt
+	| TableStmt
+	| WithSelectStmt
+	| WithUpdateStmt
+	| WithDeleteStmt
+	| CreateSequenceStmt
+	| DropSequenceStmt
+	| XAStmt
+	| RenameTableStmt
+	| ReplaceStmt
+	| RevokeStmt
+	| RevokeRoleStmt
+	| SelectStmt
+	| SetOpStmt
+	| SetStmt
+	| SetStatementStmt
+	| SetRoleStmt
+	| SetDefaultRoleStmt
+	| ShowStmt
+	| TruncateTableStmt
+	| UpdateStmt
+	| UseStmt
+	| UnlockTablesStmt
+	| LockTablesStmt
+	| ReturnStmt
+	| PurgeStmt
+	;
+
+OptSpStmtList:
+	/* EMPTY */
+		{
+
+		$$ = []ast.StmtNode{}
+		}
+	| SpStmtList
+		{
+		$$ = $1
+		}
+	;
+
+SpStmtList:
+	SpStmt ';'
+		{
+		$$ = []ast.StmtNode{$1.(ast.StmtNode)}
+		}
+	| SpStmtList SpStmt ';'
+		{
+		$$ = append($1.([]ast.StmtNode), $2.(ast.StmtNode))
+		}
+	;
+
+OptSpLabelPrefix:
+	/* EMPTY */
+		{
+
+		$$, yyVAL.nameSpan = "", loc.InvalidSpan()
+		}
+	| SpLabelName ':'
+		{
+		$$, yyVAL.nameSpan = $1, yyS[yypt-1].nameSpan
+		}
+	;
+
+OptSpLabelSuffix:
+	/* EMPTY */
+		{
+
+		$$, yyVAL.nameSpan = "", loc.InvalidSpan()
+		}
+	| SpLabelName
+		{
+		$$, yyVAL.nameSpan = $1, yyS[yypt].nameSpan
+		}
+	;
+
+OptSpAtomic:
+	/* EMPTY */
+		{
+
+		$$ = false
+		}
+	| notKeyword atomicKeyword
+		{
+		$$ = true
+		}
+	;
+
+SpBeginStmt:
+	OptSpLabelPrefix beginKeyword OptSpAtomic OptSpStmtList endKeyword OptSpLabelSuffix
+		{ if !buildLabelledBlock(yylex, $6, $1, $3, $4, yyS[yypt].nameSpan, yyS[yypt-5].nameSpan, yyVAL.span, &$$) { return 1 } }
+	;
+
+SpIfStmt:
+	ifKeyword Expr thenKeyword OptSpStmtList OptSpElseIfClauseList OptSpElse endKeyword ifKeyword
+		{
+
+		conditions := make([]*ast.IfClause, 0, 1+len($5.([]*ast.IfClause)))
+		first := &ast.IfClause{}
+		first.Condition = $2.(ast.ExprNode)
+		first.List = $4.([]ast.StmtNode)
+
+		first.SetSpan(loc.Cover(yyS[yypt-7].span, loc.Cover(yyS[yypt-5].span, yyS[yypt-4].span)))
+		conditions = append(conditions, first)
+		conditions = append(conditions, $5.([]*ast.IfClause)...)
+		stmt := &ast.IfStmt{}
+		stmt.Conditions = conditions
+		stmt.ElseList = $6.([]ast.StmtNode)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+OptSpElseIfClauseList:
+	/* EMPTY */
+		{
+
+		$$ = []*ast.IfClause(nil)
+		}
+	| OptSpElseIfClauseList elseifKeyword Expr thenKeyword OptSpStmtList
+		{
+
+		clause := &ast.IfClause{}
+		clause.Condition = $3.(ast.ExprNode)
+		clause.List = $5.([]ast.StmtNode)
+		clause.ElseIf = true
+
+		clause.SetSpan(loc.Cover(yyS[yypt-3].span, loc.Cover(yyS[yypt-1].span, yyS[yypt].span)))
+		$$ = append($1.([]*ast.IfClause), clause)
+		}
+	;
+
+OptSpElse:
+	/* EMPTY */
+		{
+
+		$$ = []ast.StmtNode(nil)
+		}
+	| elseKeyword OptSpStmtList
+		{
+		$$ = $2
+		}
+	;
+
+SpCaseStmt:
+	caseKeyword OptExpr SpWhenClauseList OptSpCaseElse endKeyword caseKeyword
+		{
+
+		stmt := &ast.CaseStmt{}
+		stmt.Whens = $3.([]*ast.CaseWhenClause)
+		stmt.ElseList = $4.([]ast.StmtNode)
+
+		if v, ok := $2.(ast.ExprNode); ok {
+			stmt.Value = v
+		}
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	;
+
+SpWhenClauseList:
+	SpWhenClause
+		{
+		$$ = []*ast.CaseWhenClause{$1.(*ast.CaseWhenClause)}
+		}
+	| SpWhenClauseList SpWhenClause
+		{
+		$$ = append($1.([]*ast.CaseWhenClause), $2.(*ast.CaseWhenClause))
+		}
+	;
+
+SpWhenClause:
+	whenKeyword Expr thenKeyword OptSpStmtList
+		{
+
+		caseWhenClause := &ast.CaseWhenClause{}
+		caseWhenClause.Expr = $2.(ast.ExprNode)
+		caseWhenClause.List = $4.([]ast.StmtNode)
+		$$ = caseWhenClause
+
+		$$.(*ast.CaseWhenClause).SetSpan(yyVAL.span)
+		}
+	;
+
+OptSpCaseElse:
+	/* EMPTY */
+		{
+
+		$$ = []ast.StmtNode(nil)
+		}
+	| elseKeyword OptSpStmtList
+		{
+		$$ = $2
+		}
+	;
+
+SpWhileStmt:
+	OptSpLabelPrefix whileKeyword Expr doKeyword OptSpStmtList endKeyword whileKeyword OptSpLabelSuffix
+		{ if !buildLabelledWhile(yylex, $8, $1, $3, $5, yyS[yypt].nameSpan, yyS[yypt-7].nameSpan, yyVAL.span, &$$) { return 1 } }
+	;
+
+SpRepeatStmt:
+	OptSpLabelPrefix repeatKeyword OptSpStmtList untilKeyword Expr endKeyword repeatKeyword OptSpLabelSuffix
+		{ if !buildLabelledRepeat(yylex, $8, $1, $5, $3, yyS[yypt].nameSpan, yyS[yypt-7].nameSpan, yyVAL.span, &$$) { return 1 } }
+	;
+
+SpLoopStmt:
+	OptSpLabelPrefix loopKeyword OptSpStmtList endKeyword loopKeyword OptSpLabelSuffix
+		{ if !buildLabelledLoop(yylex, $6, $1, $3, yyS[yypt].nameSpan, yyS[yypt-5].nameSpan, yyVAL.span, &$$) { return 1 } }
+	;
+
+SpForStmt:
+	OptSpLabelPrefix SpForBody OptSpLabelSuffix
+		{ if !buildLabelledFor(yylex, $3, $1, $2, yyS[yypt].nameSpan, yyS[yypt-2].nameSpan, yyVAL.span, &$$) { return 1 } }
+	;
+
+TopLevelForStmt:
+	SpForBody
+	;
+
+SpForBody:
+	forKeyword identifierToken inKeyword Expr rangeDotsToken Expr doKeyword OptSpStmtList endKeyword forKeyword
+		{
+
+		stmt := &ast.ForStmt{}
+		stmt.Variable = syntaxIdent(yylex, $2, yyS[yypt-8].span)
+		stmt.LowerBound = $4
+		stmt.UpperBound = $6
+		stmt.List = $8.([]ast.StmtNode)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| forKeyword identifierToken inKeyword '(' SelectStmt ')' doKeyword OptSpStmtList endKeyword forKeyword
+		{
+
+		stmt := &ast.ForStmt{}
+		stmt.Variable = syntaxIdent(yylex, $2, yyS[yypt-8].span)
+		stmt.Query = $5.(ast.QueryNode)
+		stmt.List = $8.([]ast.StmtNode)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpLeaveStmt:
+	leaveKeyword SpLabelName
+		{
+
+		stmt := &ast.LeaveStmt{}
+		stmt.Label = syntaxIdentFromParts(yylex, $2, yyS[yypt].nameSpan)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpIterateStmt:
+	iterateKeyword SpLabelName
+		{
+
+		stmt := &ast.IterateStmt{}
+		stmt.Label = syntaxIdentFromParts(yylex, $2, yyS[yypt].nameSpan)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpOpenStmt:
+	openKeyword identifierToken
+		{
+
+		stmt := &ast.OpenStmt{}
+		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt].span)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpCloseStmt:
+	closeKeyword identifierToken
+		{
+
+		stmt := &ast.CloseStmt{}
+		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt].span)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpFetchStmt:
+	fetchKeyword Identifier intoKeyword SpLocalNameList
+		{
+
+		targets := $4.([]*ast.VariableTarget)
+		stmt := &ast.FetchStmt{}
+		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-2].span)
+		stmt.Targets = targets
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| fetchKeyword fromKeyword Identifier intoKeyword SpLocalNameList
+		{
+
+		targets := $5.([]*ast.VariableTarget)
+		stmt := &ast.FetchStmt{}
+		stmt.Name = syntaxIdent(yylex, $3, yyS[yypt-2].span)
+		stmt.HasFrom = true
+		stmt.Targets = targets
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| fetchKeyword nextKeyword fromKeyword Identifier intoKeyword SpLocalNameList
+		{
+
+		targets := $6.([]*ast.VariableTarget)
+		stmt := &ast.FetchStmt{}
+		stmt.Name = syntaxIdent(yylex, $4, yyS[yypt-2].span)
+		stmt.HasNext = true
+		stmt.HasFrom = true
+		stmt.Targets = targets
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpNameList:
+	SpName
+		{
+		$$ = []*ast.VariableTarget{$1.(*ast.VariableTarget)}
+		}
+	| SpNameList ',' SpName
+		{
+		$$ = append($1.([]*ast.VariableTarget), $3.(*ast.VariableTarget))
+		}
+	;
+
+SpName:
+	SpLocalName
+	| singleAtIdentifierToken
+		{
+		$$ = syntaxAtVariableTarget(yylex, $1, yyS[yypt].span)
+		}
+	;
+
+SpLocalName:
+	Identifier
+		{
+
+		var l yyLexer = yylex
+		var name string = $1
+		var tokenSpan loc.Span = yyS[yypt].span
+		var kind ast.VariableTargetKind = ast.VariableTargetLocal
+		var prefix ast.VariablePrefix = ast.VariablePrefixNone
+
+		variableTarget := &ast.VariableTarget{}
+		variableTarget.Name = syntaxName(syntaxIdent(l, name, tokenSpan))
+		variableTarget.Kind = kind
+		variableTarget.Prefix = prefix
+
+		variableTarget.SetSpan(tokenSpan)
+		$$ = (*ast.VariableTarget)(variableTarget)
+		}
+	| Identifier '.' Identifier
+		{
+
+		var l yyLexer = yylex
+		var left string = $1
+		var right string = $3
+		var resultSpan loc.Span = yyVAL.span
+		var rightSpan loc.Span = yyS[yypt].span
+		var kind ast.VariableTargetKind = ast.VariableTargetRowField
+
+		variableTarget := &ast.VariableTarget{}
+		variableTarget.Name = syntaxName(
+			syntaxIdent(l, left, loc.Span{Start: resultSpan.Start, End: rightSpan.Start - 1}),
+			syntaxIdent(l, right, rightSpan),
+		)
+		variableTarget.Kind = kind
+
+		variableTarget.SetSpan(resultSpan)
+		$$ = (*ast.VariableTarget)(variableTarget)
+		}
+	;
+
+SpLocalNameList:
+	Identifier
+		{
+
+		var l yyLexer = yylex
+		var name string = $1
+		var tokenSpan loc.Span = yyS[yypt].span
+		var kind ast.VariableTargetKind = ast.VariableTargetLocal
+		var prefix ast.VariablePrefix = ast.VariablePrefixNone
+
+		target := &ast.VariableTarget{}
+		target.Name = syntaxName(syntaxIdent(l, name, tokenSpan))
+		target.Kind = kind
+		target.Prefix = prefix
+
+		target.SetSpan(tokenSpan)
+		nested := (*ast.VariableTarget)(target)
+
+		$$ = []*ast.VariableTarget{nested}
+		}
+	| SpLocalNameList ',' Identifier
+		{
+
+		names := $1.([]*ast.VariableTarget)
+		var l yyLexer = yylex
+		var name string = $3
+		var tokenSpan loc.Span = yyS[yypt].span
+		var kind ast.VariableTargetKind = ast.VariableTargetLocal
+		var prefix ast.VariablePrefix = ast.VariablePrefixNone
+
+		variableTarget := &ast.VariableTarget{}
+		variableTarget.Name = syntaxName(syntaxIdent(l, name, tokenSpan))
+		variableTarget.Kind = kind
+		variableTarget.Prefix = prefix
+
+		variableTarget.SetSpan(tokenSpan)
+		target := (*ast.VariableTarget)(variableTarget)
+
+		$$ = append(names, target)
+		}
+	;
+
+SpDeclareStmt:
+	declareKeyword SpVarNameList Type OptSpDeclareDefault
+		{
+
+		stmt := &ast.DeclareStmt{}
+		stmt.Names = $2.([]lex.Ident)
+		stmt.Type = $3.(*ast.TypeName)
+
+		if $4 != nil {
+			stmt.Default = $4.(ast.ExprNode)
+		}
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	| declareKeyword SpVarNameList SpRowType OptSpDeclareDefault
+		{
+
+		stmt := &ast.DeclareStmt{}
+		stmt.Names = $2.([]lex.Ident)
+		stmt.RowType = $3.([]*ast.ColumnDef)
+
+		if $4 != nil {
+			stmt.Default = $4.(ast.ExprNode)
+		}
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	| declareKeyword SpVarNameList typeKeyword ofKeyword ColumnName OptSpDeclareDefault
+		{
+
+		stmt := &ast.DeclareStmt{}
+		stmt.Names = $2.([]lex.Ident)
+		stmt.TypeRef = namePointer(syntaxName($5.([]lex.Ident)...))
+
+		if $6 != nil {
+			stmt.Default = $6.(ast.ExprNode)
+		}
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	| declareKeyword SpVarNameList rowKeyword typeKeyword ofKeyword ColumnName OptSpDeclareDefault
+		{
+
+		stmt := &ast.DeclareStmt{}
+		stmt.Names = $2.([]lex.Ident)
+		stmt.TypeRef = namePointer(syntaxName($6.([]lex.Ident)...))
+		stmt.RowTypeRef = true
+
+		if $7 != nil {
+			stmt.Default = $7.(ast.ExprNode)
+		}
+		stmt.SetSpan(yyVAL.span)
+		$$ = stmt
+		}
+	| declareKeyword identifierToken conditionKeyword forKeyword SpConditionValue
+		{
+
+		stmt := &ast.DeclareConditionStmt{}
+		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-3].span)
+		stmt.Condition = $5.(*ast.HandlerCondition)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| declareKeyword identifierToken cursorKeyword forKeyword SelectStmt
+		{
+
+		stmt := &ast.DeclareCursorStmt{}
+		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-3].span)
+		stmt.Select = $5.(ast.QueryNode)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| declareKeyword identifierToken cursorKeyword forKeyword ProcedureAnalyseStmt
+		{
+
+		stmt := &ast.DeclareCursorStmt{}
+		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-3].span)
+		stmt.Select = $5.(ast.QueryNode)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	| declareKeyword SpHandlerAction handlerKeyword forKeyword SpConditionValueList SpStmt
+		{
+
+		stmt := &ast.DeclareHandlerStmt{}
+		stmt.Action = $2.(ast.HandlerType)
+		stmt.Conditions = $5.([]*ast.HandlerCondition)
+		stmt.Stmt = $6.(ast.StmtNode)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpRowType:
+	rowKeyword '(' SpRowFieldList ')'
+		{
+		$$ = $3
+		}
+	;
+
+SpRowFieldList:
+	SpRowField
+		{
+		$$ = []*ast.ColumnDef{$1.(*ast.ColumnDef)}
+		}
+	| SpRowFieldList ',' SpRowField
+		{
+		$$ = append($1.([]*ast.ColumnDef), $3.(*ast.ColumnDef))
+		}
+	;
+
+SpRowField:
+	Identifier Type
+		{
+
+		name := syntaxName(syntaxIdent(yylex, $1, yyS[yypt-1].span))
+		var qualifiedName ast.QualifiedName = name
+		var typ pkast.TypeNode = $2.(*ast.TypeName)
+		var options []*ast.ColumnOption = nil
+		var resultSpan loc.Span = yyVAL.span
+
+		column := &ast.ColumnDef{}
+		column.BaseColumnDef.Name = qualifiedName
+		column.BaseColumnDef.Type = typ
+		column.Options = options
+
+		column.SetSpan(resultSpan)
+		$$ = (*ast.ColumnDef)(column)
+		}
+	;
+
+OptSpDeclareDefault:
+	/* EMPTY */
+		{
+
+		$$ = (ast.ExprNode)(nil)
+		}
+	| defaultKeyword Expr
+		{
+		$$ = $2
+		}
+	;
+
+SpHandlerAction:
+	continueKeyword
+		{
+		$$ = ast.HandlerContinue
+		}
+	| exitKeyword
+		{
+		$$ = ast.HandlerExit
+		}
+	| undoKeyword
+		{
+		$$ = ast.HandlerUndo
+		}
+	;
+
+SpConditionValueList:
+	SpConditionValue
+		{
+		$$ = []*ast.HandlerCondition{$1.(*ast.HandlerCondition)}
+		}
+	| SpConditionValueList ',' SpConditionValue
+		{
+		$$ = append($1.([]*ast.HandlerCondition), $3.(*ast.HandlerCondition))
+		}
+	;
+
+SpConditionValue:
+	sqlStateKeyword valueKeyword stringLiteralToken
+		{
+
+		handlerCondition := &ast.HandlerCondition{}
+		handlerCondition.Type = ast.HandlerConditionSQLState
+		handlerCondition.SQLState = $3
+		$$ = handlerCondition
+		}
+	| sqlStateKeyword stringLiteralToken
+		{
+
+		handlerCondition := &ast.HandlerCondition{}
+		handlerCondition.Type = ast.HandlerConditionSQLState
+		handlerCondition.SQLState = $2
+		$$ = handlerCondition
+		}
+	| integerLiteralToken
+		{
+		$$ = ast.NewErrnoHandlerCondition($1)
+		}
+	| identifierToken
+		{
+
+		handlerCondition := &ast.HandlerCondition{}
+		handlerCondition.Type = ast.HandlerConditionName
+		handlerCondition.Value = syntaxIdent(yylex, $1, yyS[yypt].span)
+		$$ = handlerCondition
+		}
+	| sqlwarningKeyword
+		{
+
+		handlerCondition := &ast.HandlerCondition{}
+		handlerCondition.Type = ast.HandlerConditionSQLWarning
+		$$ = handlerCondition
+		}
+	| notKeyword foundKeyword
+		{
+
+		handlerCondition := &ast.HandlerCondition{}
+		handlerCondition.Type = ast.HandlerConditionNotFound
+		$$ = handlerCondition
+		}
+	| sqlexceptionKeyword
+		{
+
+		handlerCondition := &ast.HandlerCondition{}
+		handlerCondition.Type = ast.HandlerConditionSQLException
+		$$ = handlerCondition
+		}
+	;
+
+OptSpConditionValue:
+	/* EMPTY */
+		{
+
+		$$ = (*ast.HandlerCondition)(nil)
+		}
+	| SpConditionValue
+		{
+		$$ = $1
+		}
+	;
+
+OptSpSignalInfoItemList:
+	/* EMPTY */
+		{
+
+		$$ = []*ast.SignalInfoItem(nil)
+		}
+	| setKeyword SpSignalInfoItemList
+		{
+		$$ = $2
+		}
+	;
+
+SpSignalInfoItemList:
+	SpSignalInfoItem
+		{
+		$$ = []*ast.SignalInfoItem{$1.(*ast.SignalInfoItem)}
+		}
+	| SpSignalInfoItemList ',' SpSignalInfoItem
+		{
+		$$ = append($1.([]*ast.SignalInfoItem), $3.(*ast.SignalInfoItem))
+		}
+	;
+
+SpSignalInfoItem:
+	identifierToken equalToken Expr
+		{
+
+		signalInfoItem := &ast.SignalInfoItem{}
+		signalInfoItem.Name = syntaxIdent(yylex, $1, yyS[yypt-2].span)
+		signalInfoItem.Value = $3.(ast.ExprNode)
+		$$ = signalInfoItem
+		}
+	;
+
+SpSignalStmt:
+	signalKeyword SpConditionValue OptSpSignalInfoItemList
+		{
+
+		stmt := &ast.SignalStmt{}
+		stmt.Condition = $2.(*ast.HandlerCondition)
+		stmt.InfoItems = $3.([]*ast.SignalInfoItem)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpResignalStmt:
+	resignalKeyword OptSpConditionValue OptSpSignalInfoItemList
+		{
+
+		stmt := &ast.ResignalStmt{}
+		stmt.Condition = $2.(*ast.HandlerCondition)
+		stmt.InfoItems = $3.([]*ast.SignalInfoItem)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+SpStartTransactionStmt:
+	startKeyword transactionKeyword
+		{
+		$$ = &ast.BeginStmt{}
+		$$.SetSpan(yyVAL.span)
+		}
+	| startKeyword transactionKeyword withKeyword consistentKeyword snapshotKeyword
+		{
+		$$ = &ast.BeginStmt{}
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+OptEq:
+	/* EMPTY */
+
+		{
+
+		}
+	| equalToken
+	;
+
+AlterFunctionStmt:
+	alterKeyword functionKeyword TableName OptRoutineCharacteristics
+		{ if !buildAlterFunction(yylex, $4, $3, yyVAL.span, &$$) { return 1 } }
+	;
+
+AlterProcedureStmt:
+	alterKeyword procedureKeyword TableName OptRoutineCharacteristics
+		{ if !buildAlterProcedure(yylex, $4, $3, yyVAL.span, &$$) { return 1 } }
+	;
+
+CreateTriggerStmt:
+	createKeyword OptOrReplace OptViewAlgorithm OptDefinerClause OptViewSQLSecurity triggerKeyword OptIfNotExists TableName TriggerTime TriggerEvent OptTriggerUpdateColumns onKeyword TableName forKeyword eachKeyword rowKeyword OptTriggerOrder OptSpStmt
+		{ if !buildCreateTrigger(yylex, $3, $5, $18, $2, $4, $7, $8, $9, $10, $13, $11, $17, yyVAL.span, &$$) { return 1 } }
+	;
+
+CreateEventStmt:
+	createKeyword OptOrReplace OptViewAlgorithm OptDefinerClause OptViewSQLSecurity eventKeyword OptIfNotExists TableName EventSchedule OptEventOnCompletion OptEventStatus OptEventComment doKeyword OptSpStmt
+		{ if !buildCreateEvent(yylex, $3, $5, $14, $4, $7, $8, $9, $11, $10, $12, yyVAL.span, &$$) { return 1 } }
+	;
+
+AlterEventStmt:
+	alterKeyword OptViewAlgorithm OptDefinerClause OptViewSQLSecurity eventKeyword TableName OptAlterEventClauses OptEventDo
+		{ if !finishAlterEvent(yylex, $2, $4, $7, $3, $6, $8, yyVAL.span, &$$) { return 1 } }
+	;
+
+AlterEventClause:
+	EventSchedule
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.Schedule = $1.(*ast.EventSchedule)
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| onKeyword completionKeyword preserveKeyword
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.OnCompletion = true
+		stmt.Preserve = true
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| onKeyword completionKeyword notKeyword preserveKeyword
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.OnCompletion = true
+		stmt.Preserve = false
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| enableKeyword
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.Status = ast.EventStatusEnable
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| disableKeyword %prec emptyPrecedence
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.Status = ast.EventStatusDisable
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| disableKeyword onKeyword slaveKeyword
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.Status = ast.EventStatusDisableOnSlave
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| commentKeyword stringLiteralToken
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.Comment = $2
+		stmt.CommentSpecified = true
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| renameKeyword toKeyword TableName
+		{
+
+		stmt := &ast.AlterEventStmt{}
+		stmt.RenameName = $3.(*ast.TableName)
+		$$ = stmt
+
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	;
+
+OptAlterEventClauses:
+	/* EMPTY */
+		{
+
+		$$ = &ast.AlterEventStmt{}
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	| OptAlterEventClauses AlterEventClause
+		{
+		stmt := $1.(*ast.AlterEventStmt)
+		clause := $2.(*ast.AlterEventStmt)
+		if clause.Schedule != nil {
+			stmt.Schedule = clause.Schedule
+		}
+		if clause.OnCompletion {
+			stmt.OnCompletion = true
+			stmt.Preserve = clause.Preserve
+		}
+		if clause.Status != ast.EventStatusDefault {
+			stmt.Status = clause.Status
+		}
+		if clause.CommentSpecified {
+			stmt.Comment = clause.Comment
+			stmt.CommentSpecified = true
+		}
+		if clause.RenameName != nil {
+			stmt.RenameName = clause.RenameName
+		}
+		$$ = stmt
+		$$.(ast.Node).SetSpan(yyVAL.span)
+		}
+	;
+
+OptEventDo:
+	/* EMPTY */
+		{
+
+		$$ = (ast.StmtNode)(nil)
+		}
+	| doKeyword OptSpStmt
+		{
+		$$ = $2.(ast.StmtNode)
+		}
+	;
+
+FuncParams:
+	'(' ')'
+		{
+		$$ = []*ast.FuncParam{}
+		}
+	| '(' FuncParamList ')'
+		{
+		$$ = $2.([]*ast.FuncParam)
+		}
+	;
+
+FuncParamList:
+	FuncParam
+		{
+		$$ = []*ast.FuncParam{$1.(*ast.FuncParam)}
+		}
+	| FuncParamList ',' FuncParam
+		{
+		$$ = append($1.([]*ast.FuncParam), $3.(*ast.FuncParam))
+		}
+	;
+
+FuncParam:
+	Identifier Type
+		{
+
+		param := &ast.FuncParam{}
+		param.Name = syntaxIdent(yylex, $1, yyS[yypt-1].span)
+		param.Type = $2.(*ast.TypeName)
+		param.Dir = ast.FuncParamDirIn
+		$$ = param
+		}
+	| inKeyword Identifier Type
+		{
+
+		param := &ast.FuncParam{}
+		param.Name = syntaxIdent(yylex, $2, yyS[yypt-1].span)
+		param.Type = $3.(*ast.TypeName)
+		param.Dir = ast.FuncParamDirIn
+		$$ = param
+		}
+	| outKeyword Identifier Type
+		{
+
+		param := &ast.FuncParam{}
+		param.Name = syntaxIdent(yylex, $2, yyS[yypt-1].span)
+		param.Type = $3.(*ast.TypeName)
+		param.Dir = ast.FuncParamDirOut
+		$$ = param
+		}
+	| inoutKeyword Identifier Type
+		{
+
+		param := &ast.FuncParam{}
+		param.Name = syntaxIdent(yylex, $2, yyS[yypt-1].span)
+		param.Type = $3.(*ast.TypeName)
+		param.Dir = ast.FuncParamDirInOut
+		$$ = param
+		}
+	;
+
+OptRoutineCharacteristics:
+	/* EMPTY */
+		{
+
+		$$ = &ast.RoutineCharacteristics{}
+		}
+	| OptRoutineCharacteristics RoutineCharacteristic
+		{
+		characteristics := $1.(*ast.RoutineCharacteristics)
+		characteristic := $2.(*ast.RoutineCharacteristics)
+		if characteristic.LanguageSpecified {
+			characteristics.Language = characteristic.Language
+			characteristics.LanguageSpecified = true
+		}
+		if characteristic.DeterministicSpecified {
+			characteristics.Deterministic = characteristic.Deterministic
+			characteristics.DeterministicSpecified = true
+		}
+		if characteristic.DataAccessSpecified {
+			characteristics.DataAccess = characteristic.DataAccess
+			characteristics.DataAccessSpecified = true
+		}
+		if characteristic.SecuritySpecified {
+			characteristics.Security = characteristic.Security
+			characteristics.SecuritySpecified = true
+		}
+		if characteristic.CommentSpecified {
+			characteristics.Comment = characteristic.Comment
+			characteristics.CommentSpecified = true
+		}
+		$$ = characteristics
+		}
+	;
+
+RoutineCharacteristic:
+	languageKeyword sqlKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.Language = "SQL"
+		characteristics.LanguageSpecified = true
+		$$ = characteristics
+		}
+	| deterministicKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.Deterministic = true
+		characteristics.DeterministicSpecified = true
+		$$ = characteristics
+		}
+	| notKeyword deterministicKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.Deterministic = false
+		characteristics.DeterministicSpecified = true
+		$$ = characteristics
+		}
+	| containsKeyword sqlKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.DataAccess = ast.RoutineDataAccessContainsSQL
+		characteristics.DataAccessSpecified = true
+		$$ = characteristics
+		}
+	| noKeyword sqlKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.DataAccess = ast.RoutineDataAccessNoSQL
+		characteristics.DataAccessSpecified = true
+		$$ = characteristics
+		}
+	| readsKeyword sqlKeyword dataKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.DataAccess = ast.RoutineDataAccessReadsSQLData
+		characteristics.DataAccessSpecified = true
+		$$ = characteristics
+		}
+	| modifiesKeyword sqlKeyword dataKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.DataAccess = ast.RoutineDataAccessModifiesSQLData
+		characteristics.DataAccessSpecified = true
+		$$ = characteristics
+		}
+	| sqlKeyword securityKeyword definerKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.Security = model.SecurityDefiner
+		characteristics.SecuritySpecified = true
+		$$ = characteristics
+		}
+	| sqlKeyword securityKeyword invokerKeyword
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.Security = model.SecurityInvoker
+		characteristics.SecuritySpecified = true
+		$$ = characteristics
+		}
+	| commentKeyword stringLiteralToken
+		{
+
+		characteristics := &ast.RoutineCharacteristics{}
+		characteristics.Comment = $2
+		characteristics.CommentSpecified = true
+		$$ = characteristics
+		}
+	;
+
+TriggerTime:
+	beforeKeyword
+		{
+		$$ = "BEFORE"
+		}
+	| afterKeyword
+		{
+		$$ = "AFTER"
+		}
+	;
+
+TriggerEvent:
+	insertKeyword
+		{
+		$$ = "INSERT"
+		}
+	| updateKeyword
+		{
+		$$ = "UPDATE"
+		}
+	| deleteKeyword
+		{
+		$$ = "DELETE"
+		}
+	;
+
+OptTriggerUpdateColumns:
+	/* EMPTY */
+		{
+
+		$$ = ([]ast.QualifiedName)(nil)
+		}
+	| ofKeyword ColumnNameList
+		{
+		$$ = $2.([]ast.QualifiedName)
+		}
+	;
+
+OptTriggerOrder:
+	/* EMPTY */
+		{
+
+		$$ = triggerOrderParts{}
+		}
+	| followsKeyword Identifier
+		{
+		$$ = triggerOrderParts{order: "FOLLOWS", other: syntaxIdent(yylex, $2, yyS[yypt].span)}
+		}
+	| precedesKeyword Identifier
+		{
+		$$ = triggerOrderParts{order: "PRECEDES", other: syntaxIdent(yylex, $2, yyS[yypt].span)}
+		}
+	;
+
+EventSchedule:
+	onKeyword scheduleKeyword atKeyword Expr
+		{
+
+		schedule := &ast.EventSchedule{}
+		schedule.At = $4.(ast.ExprNode)
+		$$ = schedule
+		}
+	| onKeyword scheduleKeyword everyKeyword Expr TimeUnit OptEventStarts OptEventEnds
+		{
+
+		starts, _ := $6.(ast.ExprNode)
+		ends, _ := $7.(ast.ExprNode)
+		schedule := &ast.EventSchedule{}
+		schedule.Every = $4.(ast.ExprNode)
+		schedule.Interval = $5
+		schedule.Starts = starts
+		schedule.Ends = ends
+		$$ = schedule
+		}
+	;
+
+OptEventStarts:
+	/* EMPTY */
+		{
+
+		$$ = (ast.ExprNode)(nil)
+		}
+	| startsKeyword Expr
+		{
+		$$ = $2.(ast.ExprNode)
+		}
+	;
+
+OptEventEnds:
+	/* EMPTY */
+		{
+
+		$$ = (ast.ExprNode)(nil)
+		}
+	| endsKeyword Expr
+		{
+		$$ = $2.(ast.ExprNode)
+		}
+	;
+
+OptEventStatus:
+	/* EMPTY */
+		{
+
+		$$ = ast.EventStatusDefault
+		}
+	| enableKeyword
+		{
+		$$ = ast.EventStatusEnable
+		}
+	| disableKeyword
+		{
+		$$ = ast.EventStatusDisable
+		}
+	| disableKeyword onKeyword slaveKeyword
+		{
+		$$ = ast.EventStatusDisableOnSlave
+		}
+	;
+
+OptEventOnCompletion:
+	/* EMPTY */
+		{
+
+		$$ = (*bool)(nil)
+		}
+	| onKeyword completionKeyword preserveKeyword
+		{
+		b := true
+		$$ = &b
+		}
+	| onKeyword completionKeyword notKeyword preserveKeyword
+		{
+		b := false
+		$$ = &b
+		}
+	;
+
+OptEventComment:
+	/* EMPTY */
+		{
+
+		$$ = (*string)(nil)
+		}
+	| commentKeyword stringLiteralToken
+		{
+		s := $2
+		$$ = &s
+		}
+	;
+
+DatabaseOption:
+	OptDefault CharsetOrCharacterSet OptEq CharsetName
+		{
+
+		option := &ast.DatabaseOption{}
+		option.Tp = ast.DatabaseOptionCharset
+		option.Value = charsetName(syntaxIdentFromParts(yylex, $4, yyS[yypt].nameSpan))
+		$$ = option
+		}
+	| OptDefault collateKeyword OptEq CollationName
+		{
+
+		option := &ast.DatabaseOption{}
+		option.Tp = ast.DatabaseOptionCollate
+		option.Value = $4.(string)
+		$$ = option
+		}
+	;
+
+OptDatabaseOptionList:
+	/* EMPTY */
+
+		{
+		$$ = []*ast.DatabaseOption{}
+		}
+	| DatabaseOptionList
+	;
+
+DatabaseOptionList:
+	DatabaseOption
+		{
+		$$ = []*ast.DatabaseOption{$1.(*ast.DatabaseOption)}
+		}
+	| DatabaseOptionList DatabaseOption
+		{
+		$$ = append($1.([]*ast.DatabaseOption), $2.(*ast.DatabaseOption))
+		}
+	;
+
+OptTablePersistence:
+	/* EMPTY */
+
+		{
+		$$ = false
+		}
+	| temporaryKeyword
+		{
+		$$ = true
+		}
+	;
+
+OptDefault:
+	/* EMPTY */
+	%prec belowCharsetPrecedence
+		{
+
+		}
+	| defaultKeyword
+	;
+
+OptPartition:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| PartitionByClause
+		{
+		$$ = $1
+		}
+	;
+
+PartitionByClause:
+	partitionKeyword byKeyword OptLinear keyKeyword '(' OptColumnNameList ')' OptPartitionNum OptPartitionDefinitionList
+		{ if !buildKeyPartitionOptions(yylex, $6, $3, $8, $9, yyVAL.span, &$$) { return 1 } }
+	| partitionKeyword byKeyword OptLinear hashKeyword '(' Expr ')' OptPartitionNum
+		{
+
+		partition := &ast.PartitionOptions{}
+		partition.Tp = model.PartitionTypeHash
+		partition.Expr = $6.(ast.ExprNode)
+		partition.Num = 1
+		partition.HasNum = true
+		partition.Linear = $3 != ""
+
+		if $8 != nil {
+			partition.Num = getUint64FromNUM($8)
+		}
+		$$ = partition
+		partition.SetSpan(yyVAL.span)
+		}
+	| partitionKeyword byKeyword rangeKeyword '(' Expr ')' OptPartitionNum OptSubPartition OptPartitionDefinitionList
+		{
+
+		var defs []*ast.PartitionDefinition
+		if $9 != nil {
+			defs = $9.([]*ast.PartitionDefinition)
+		}
+		partition := &ast.PartitionOptions{}
+		partition.Tp = model.PartitionTypeRange
+		partition.Expr = $5.(ast.ExprNode)
+		partition.Definitions = defs
+
+		if $7 != nil {
+			partition.Num, partition.HasNum = getUint64FromNUM($7), true
+		}
+		if $8 != nil {
+			partition.Sub = $8.(*ast.PartitionOptions)
+		}
+		$$ = partition
+		partition.SetSpan(yyVAL.span)
+		}
+	| partitionKeyword byKeyword rangeKeyword columnsKeyword '(' ColumnNameList ')' OptPartitionNum OptSubPartition OptPartitionDefinitionList
+		{
+
+		var defs []*ast.PartitionDefinition
+		if $10 != nil {
+			defs = $10.([]*ast.PartitionDefinition)
+		}
+		partition := &ast.PartitionOptions{}
+		partition.Tp = model.PartitionTypeRange
+		partition.ColumnNames = $6.([]ast.QualifiedName)
+		partition.Definitions = defs
+
+		if $8 != nil {
+			partition.Num, partition.HasNum = getUint64FromNUM($8), true
+		}
+		if $9 != nil {
+			partition.Sub = $9.(*ast.PartitionOptions)
+		}
+		$$ = partition
+		partition.SetSpan(yyVAL.span)
+		}
+	;
+
+OptLinear:
+	/* EMPTY */
+
+		{
+		$$ = ""
+		}
+	| linearKeyword
+		{
+		$$ = $1
+		}
+	;
+
+OptSubPartition:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| subpartitionKeyword byKeyword OptLinear hashKeyword '(' Expr ')' OptSubPartitionNum
+		{
+
+		partition := &ast.PartitionOptions{}
+		partition.Tp = model.PartitionTypeHash
+		partition.Expr = $6.(ast.ExprNode)
+		partition.Linear = $3 != ""
+		partition.IsSubPartition = true
+
+		if $8 != nil {
+			partition.Num, partition.HasNum = getUint64FromNUM($8), true
+		}
+		$$ = partition
+		partition.SetSpan(yyVAL.span)
+		}
+	| subpartitionKeyword byKeyword OptLinear keyKeyword '(' OptColumnNameList ')' OptSubPartitionNum
+		{
+
+		partition := &ast.PartitionOptions{}
+		partition.Tp = model.PartitionTypeKey
+		partition.ColumnNames = $6.([]ast.QualifiedName)
+		partition.Linear = $3 != ""
+		partition.IsSubPartition = true
+
+		if $8 != nil {
+			partition.Num, partition.HasNum = getUint64FromNUM($8), true
+		}
+		$$ = partition
+		partition.SetSpan(yyVAL.span)
+		}
+	;
+
+OptSubPartitionNum:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| subpartitionsKeyword NUM
+		{
+		$$ = $2
+		}
+	;
+
+OptPartitionNum:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| partitionsKeyword NUM
+		{
+		$$ = $2
+		}
+	;
+
+OptPartitionDefinitionList:
+	/* EMPTY */
+	%prec belowCreateTableSelectPrecedence
+		{
+		$$ = nil
+		}
+	| '(' PartitionDefinitionList ')'
+		{
+		$$ = $2.([]*ast.PartitionDefinition)
+		}
+	;
+
+PartitionDefinitionList:
+	PartitionDefinition
+		{
+		$$ = []*ast.PartitionDefinition{$1.(*ast.PartitionDefinition)}
+		}
+	| PartitionDefinitionList ',' PartitionDefinition
+		{
+		$$ = append($1.([]*ast.PartitionDefinition), $3.(*ast.PartitionDefinition))
+		}
+	;
+
+PartitionDefinition:
+	OptPartitionKeyword Identifier OptPartDefValues OptPartDefOptions
+		{
+
+		partitionDef := &ast.PartitionDefinition{}
+		partitionDef.Name = syntaxIdent(yylex, $2, yyS[yypt-2].span)
+		partitionDef.OmitPartitionKeyword = $1.(bool)
+
+		partitionDef.SetSpan(yyVAL.span)
+		switch $3.(type) {
+		case []ast.ExprNode:
+			partitionDef.LessThan = $3.([]ast.ExprNode)
+		case ast.ExprNode:
+			partitionDef.LessThan = make([]ast.ExprNode, 1)
+			partitionDef.LessThan[0] = $3.(ast.ExprNode)
+			partitionDef.OmitValueParentheses = true
+		}
+
+		if $4 != nil {
+			partitionDef.Options = $4.([]*ast.TableOption)
+		}
+		$$ = partitionDef
+		}
+	;
+
+OptPartitionKeyword:
+	/* EMPTY */
+
+		{
+		$$ = true
+		}
+	| partitionKeyword
+		{
+		$$ = false
+		}
+	;
+
+OptPartDefOptions:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| PartDefOptionList
+		{
+		$$ = $1
+		}
+	;
+
+PartDefOptionList:
+	PartDefOption
+		{
+		$$ = []*ast.TableOption{$1.(*ast.TableOption)}
+		}
+	| PartDefOptionList PartDefOption
+		{
+		$$ = append($1.([]*ast.TableOption), $2.(*ast.TableOption))
+		}
+	;
+
+PartDefOption:
+	commentKeyword OptEq stringLiteralToken
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionComment
+		option.StrValue = $3
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| engineKeyword OptEq Identifier
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionEngine
+		option.StrValue = $3
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	| tablespaceKeyword OptEq Identifier
+		{
+
+		option := &ast.TableOption{}
+		option.Tp = ast.TableOptionTablespace
+		option.StrValue = $3
+		$$ = option
+
+		$$.(*ast.TableOption).SetSpan(yyVAL.span)
+		}
+	;
+
+OptPartDefValues:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| valuesKeyword lessKeyword thanKeyword maxvalueKeyword
+		{
+		expr := &ast.MaxValueExpr{}
+		expr.SetSpan(yyS[yypt].span)
+		$$ = expr
+		}
+	| valuesKeyword lessKeyword thanKeyword '(' MaxValueOrExpressionList ')'
+		{
+		$$ = $5
+		}
+	;
+
+OptDuplicate:
+	/* EMPTY */
+
+		{
+		$$ = ast.OnDuplicateKeyHandlingError
+		}
+	| ignoreKeyword
+		{
+		$$ = ast.OnDuplicateKeyHandlingIgnore
+		}
+	| replaceKeyword
+		{
+		$$ = ast.OnDuplicateKeyHandlingReplace
+		}
+	;
+
+OptAs:
+	/* EMPTY */
+
+		{
+
+		}
+	| asKeyword
+		{
+
+		}
+	;
+
+OptCreateTableSelect:
+	/* EMPTY */
+
+		{
+		$$ = &createTableParts{}
+		}
+	| SelectStmt
+		{
+		$$ = &createTableParts{query: $1.(*ast.SelectStmt)}
+		}
+	| SetOpStmt
+		{
+		$$ = &createTableParts{query: $1.(*ast.SetOprStmt)}
+		}
+	| WithSelectStmt
+		{
+		$$ = &createTableParts{query: $1.(ast.QueryNode)}
+		}
+	| SubSelect %prec createTableSelectPrecedence
+		{
+		$$ = &createTableParts{query: setOprQueryFromSubSelect($1.(*ast.SubqueryExpr))}
+		}
+	;
+
+LikeTableWithOrWithoutParen:
+	likeKeyword TableName
+		{
+		$$ = $2
+		}
+	| '(' likeKeyword TableName ')'
+		{
+		$$ = $3
+		}
+	;
+
+// Utility / Management
+
+// UPDATE statement
+// See https://dev.mysql.com/doc/refman/5.7/en/update.html
+UseStmt:
+	useKeyword DBName
+		{
+
+		stmt := &ast.UseStmt{}
+		stmt.Database = syntaxIdent(yylex, $2.(string), yyS[yypt].span)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+PurgeStmt:
+	purgeKeyword BinaryOrMaster logsKeyword
+		{
+
+		stmt := &ast.PurgeStmt{}
+		stmt.Binary = $2.(bool)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
+		}
+	;
+
+BinaryOrMaster:
+	binaryKeyword
+		{
+		$$ = true
+		}
+	| masterKeyword
+		{
+		$$ = false
+		}
+	;
+
+DropUserStmt:
+	dropKeyword userKeyword OptIfExists UsernameList
+		{
+
+		stmt := &ast.DropUserStmt{}
+		stmt.IsDropRole = false
+		stmt.IfExists = $3.(bool)
+		stmt.UserList = $4.([]*auth.UserIdentity)
+		$$ = stmt
+
+		$$.SetSpan(yyVAL.span)
 		}
 	;
 
 // Transactions
 BeginTransactionStmt:
-	/* EMPTY */ beginKeyword
+	beginKeyword
 		{
 		$$ = &ast.BeginStmt{}
 		$$.SetSpan(yyVAL.span)
 		}
-	| beginKeyword notKeyword atomicKeyword SpStmtListOpt endKeyword
+	| beginKeyword notKeyword atomicKeyword OptSpStmtList endKeyword
 		{
 
 		stmt := &ast.BeginEndStmt{}
@@ -4857,24 +11632,26 @@ BeginTransactionStmt:
 	;
 
 CommitStmt:
-	commitKeyword TransactionWorkOpt TransactionChainReleaseOpt
+	commitKeyword OptTransactionWork OptTransactionChainRelease
 		{
 
 		stmt := &ast.CommitStmt{}
-		stmt.TransactionOptions = $3.(ast.TransactionOptions)
+		stmt.TransactionOptions = $3
 		$$ = stmt
 
 		$$.SetSpan(yyVAL.span)
 		}
 	;
 
-TransactionWorkOpt:
+OptTransactionWork:
 	/* EMPTY */
+
 	| workKeyword
 	;
 
-TransactionChainOpt:
+OptTransactionChain:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -4890,8 +11667,9 @@ TransactionChainOpt:
 		}
 	;
 
-TransactionReleaseOpt:
+OptTransactionRelease:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -4907,35 +11685,22 @@ TransactionReleaseOpt:
 		}
 	;
 
-TransactionChainReleaseOpt:
-	TransactionChainOpt TransactionReleaseOpt
-		{
-		transactionOptions := ast.TransactionOptions{}
-		if $1 != nil {
-			transactionOptions.Chain = $1.(*bool)
-		}
-		if $2 != nil {
-			transactionOptions.Release = $2.(*bool)
-		}
-		if transactionOptions.Chain != nil && *transactionOptions.Chain && transactionOptions.Release != nil && *transactionOptions.Release {
-			yyAppendErr(yylex, yyErrorf(yylex, "CHAIN and RELEASE cannot both be enabled"))
-			return 1
-		}
-		$$ = transactionOptions
-		}
+OptTransactionChainRelease:
+	OptTransactionChain OptTransactionRelease
+		{ if !buildTransactionOptions(yylex, $1, $2, &$$) { return 1 } }
 	;
 
 RollbackStmt:
-	rollbackKeyword TransactionWorkOpt TransactionChainReleaseOpt
+	rollbackKeyword OptTransactionWork OptTransactionChainRelease
 		{
 
 		stmt := &ast.RollbackStmt{}
-		stmt.TransactionOptions = $3.(ast.TransactionOptions)
+		stmt.TransactionOptions = $3
 
 		stmt.SetSpan(yyVAL.span)
 		$$ = stmt
 		}
-	| rollbackKeyword TransactionWorkOpt toKeyword SavepointOpt identifierToken
+	| rollbackKeyword OptTransactionWork toKeyword OptSavepoint identifierToken
 		{
 
 		stmt := &ast.RollbackStmt{}
@@ -4946,8 +11711,9 @@ RollbackStmt:
 		}
 	;
 
-SavepointOpt:
+OptSavepoint:
 	/* EMPTY */
+
 	| savepointKeyword
 	;
 
@@ -4976,7 +11742,7 @@ ReleaseSavepointStmt:
 	;
 
 XAStmt:
-	xaKeyword startKeyword XAIdent XAStartExtraOpt
+	xaKeyword startKeyword XAIdent OptXAStartExtra
 		{
 
 		stmt := &ast.XAStmt{}
@@ -4987,7 +11753,7 @@ XAStmt:
 
 		$$.(*ast.XAStmt).SetSpan(yyVAL.span)
 		}
-	| xaKeyword beginKeyword XAIdent XAStartExtraOpt
+	| xaKeyword beginKeyword XAIdent OptXAStartExtra
 		{
 
 		stmt := &ast.XAStmt{}
@@ -4998,7 +11764,7 @@ XAStmt:
 
 		$$.(*ast.XAStmt).SetSpan(yyVAL.span)
 		}
-	| xaKeyword endKeyword XAIdent XAEndExtraOpt
+	| xaKeyword endKeyword XAIdent OptXAEndExtra
 		{
 
 		stmt := &ast.XAStmt{}
@@ -5019,7 +11785,7 @@ XAStmt:
 
 		$$.(*ast.XAStmt).SetSpan(yyVAL.span)
 		}
-	| xaKeyword commitKeyword XAIdent XACommitExtraOpt
+	| xaKeyword commitKeyword XAIdent OptXACommitExtra
 		{
 
 		stmt := &ast.XAStmt{}
@@ -5058,9 +11824,10 @@ XAIdent:
 		}
 	;
 
-XAStartExtraOpt:
+OptXAStartExtra:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = ""
 		}
 	| joinKeyword
@@ -5073,9 +11840,10 @@ XAStartExtraOpt:
 		}
 	;
 
-XAEndExtraOpt:
+OptXAEndExtra:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = ""
 		}
 	| suspendKeyword
@@ -5088,9 +11856,10 @@ XAEndExtraOpt:
 		}
 	;
 
-XACommitExtraOpt:
+OptXACommitExtra:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = ""
 		}
 	| oneKeyword phaseKeyword
@@ -5129,7 +11898,7 @@ ExplainStmt:
 		showStmt := &ast.ShowStmt{}
 		showStmt.Tp = ast.ShowColumns
 		showStmt.Table = $2.(*ast.TableName)
-		showStmt.Column = namePointer($3.(ast.QualifiedName))
+		showStmt.Column = namePointer(syntaxName($3.([]lex.Ident)...))
 		explainStmt.Stmt = showStmt
 		$$ = explainStmt
 
@@ -5333,19 +12102,8 @@ ExplainFormat:
 		}
 	;
 
-LengthNum:
-	NUM
-		{
-		$$ = getUint64FromNUM($1)
-		}
-	;
-
-NUM:
-	integerLiteralToken
-	;
-
 AnalyzeTableStmt:
-	analyzeKeyword NoWriteToBinLogAliasOpt tableKeyword TableNameList AnalyzePersistentOpt
+	analyzeKeyword OptNoWriteToBinLogAlias tableKeyword TableNameList OptAnalyzePersistent
 		{
 		stmt := $5.(*ast.AnalyzeTableStmt)
 		stmt.TableNames = $4.([]*ast.TableName)
@@ -5353,7 +12111,7 @@ AnalyzeTableStmt:
 		$$ = stmt
 		$$.SetSpan(yyVAL.span)
 		}
-	| analyzeKeyword NoWriteToBinLogAliasOpt tablesKeyword TableNameList AnalyzePersistentOpt
+	| analyzeKeyword OptNoWriteToBinLogAlias tablesKeyword TableNameList OptAnalyzePersistent
 		{
 		stmt := $5.(*ast.AnalyzeTableStmt)
 		stmt.TableNames = $4.([]*ast.TableName)
@@ -5361,7 +12119,7 @@ AnalyzeTableStmt:
 		$$ = stmt
 		$$.SetSpan(yyVAL.span)
 		}
-	| analyzeKeyword NoWriteToBinLogAliasOpt tableKeyword TableName indexKeyword IndexNameListOpt
+	| analyzeKeyword OptNoWriteToBinLogAlias tableKeyword TableName indexKeyword OptIndexNameList
 		{
 
 		stmt := &ast.AnalyzeTableStmt{}
@@ -5373,7 +12131,7 @@ AnalyzeTableStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| analyzeKeyword NoWriteToBinLogAliasOpt tableKeyword TableName partitionKeyword PartitionNameList BucketsOpt
+	| analyzeKeyword OptNoWriteToBinLogAlias tableKeyword TableName partitionKeyword PartitionNameList OptBuckets
 		{
 
 		stmt := &ast.AnalyzeTableStmt{}
@@ -5385,7 +12143,7 @@ AnalyzeTableStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| analyzeKeyword NoWriteToBinLogAliasOpt tableKeyword TableName partitionKeyword PartitionNameList indexKeyword IndexNameListOpt BucketsOpt
+	| analyzeKeyword OptNoWriteToBinLogAlias tableKeyword TableName partitionKeyword PartitionNameList indexKeyword OptIndexNameList OptBuckets
 		{
 
 		stmt := &ast.AnalyzeTableStmt{}
@@ -5422,8 +12180,9 @@ BackupStmt:
 		}
 	;
 
-AnalyzePersistentOpt:
+OptAnalyzePersistent:
 	/* EMPTY */
+
 		{
 		$$ = &ast.AnalyzeTableStmt{}
 		}
@@ -5468,7 +12227,7 @@ AnalyzeIndexList:
 		{
 		$$ = []lex.Ident(nil)
 		}
-	| '(' IndexNameListOpt ')'
+	| '(' OptIndexNameList ')'
 		{
 		names := $2.([]lex.Ident)
 		if names == nil {
@@ -5479,7 +12238,7 @@ AnalyzeIndexList:
 	;
 
 CheckTableStmt:
-	checkKeyword tableKeyword TableNameList TableMaintenanceOptionListOpt
+	checkKeyword tableKeyword TableNameList OptTableMaintenanceOptionList
 		{
 
 		stmt := &ast.TableMaintenanceStmt{}
@@ -5493,7 +12252,7 @@ CheckTableStmt:
 	;
 
 RepairTableStmt:
-	repairKeyword LocalOpt tableKeyword TableNameList TableMaintenanceOptionListOpt
+	repairKeyword OptLocal tableKeyword TableNameList OptTableMaintenanceOptionList
 		{
 
 		stmt := &ast.TableMaintenanceStmt{}
@@ -5507,7 +12266,7 @@ RepairTableStmt:
 	;
 
 OptimizeTableStmt:
-	optimizeKeyword LocalOpt tableKeyword TableNameList
+	optimizeKeyword OptLocal tableKeyword TableNameList
 		{
 
 		stmt := &ast.TableMaintenanceStmt{}
@@ -5520,7 +12279,7 @@ OptimizeTableStmt:
 	;
 
 ChecksumTableStmt:
-	checksumKeyword tableKeyword TableNameList TableMaintenanceOptionListOpt
+	checksumKeyword tableKeyword TableNameList OptTableMaintenanceOptionList
 		{
 
 		stmt := &ast.TableMaintenanceStmt{}
@@ -5533,12 +12292,13 @@ ChecksumTableStmt:
 		}
 	;
 
-TableMaintenanceOptionListOpt:
+OptTableMaintenanceOptionList:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = []string{}
 		}
-	| TableMaintenanceOptionListOpt TableMaintenanceOption
+	| OptTableMaintenanceOptionList TableMaintenanceOption
 		{
 		$$ = append($1.([]string), $2.(string))
 		}
@@ -5566,69 +12326,14 @@ ExplainableStmt:
 	| UpdateStmt
 	| InsertStmt
 	| ReplaceStmt
-	| SetOprStmt
-	;
-
-Constraint:
-	ConstraintKeywordOpt ConstraintElem
-		{
-		constraint := $2.(*ast.Constraint)
-		if $1 != nil {
-			constraint.Name = $1.(lex.Ident)
-		}
-		constraint.SetSpan(yyVAL.span)
-		$$ = constraint
-		}
-	;
-
-CharacterTypeModifiersOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-
-		modifiers := &ast.OptBinary{}
-		modifiers.IsBinary = false
-		modifiers.Charset = lex.Ident{}
-		$$ = modifiers
-		}
-	| binaryKeyword TypeCharsetClauseOpt
-		{
-
-		modifiers := &ast.OptBinary{}
-		modifiers.IsBinary = true
-		modifiers.Charset = $2.(lex.Ident)
-		$$ = modifiers
-		}
-	| CharsetOrCharacterSet CharsetName BinaryModifierOpt
-		{
-
-		modifiers := &ast.OptBinary{}
-		modifiers.IsBinary = $3.(bool)
-		modifiers.Charset = $2.(lex.Ident)
-		$$ = modifiers
-		}
-	;
-
-TypeCharsetClauseOpt:
-	/* EMPTY */
-		{
-		$$ = lex.Ident{}
-		}
-	| CharsetOrCharacterSet CharsetName
-		{
-		$$ = $2.(lex.Ident)
-		}
-	;
-
-CharsetOrCharacterSet:
-	characterKeyword setKeyword
-	| charsetKeyword
+	| SetOpStmt
 	;
 
 // Access control
 // Grant statement
 // See https://dev.mysql.com/doc/refman/5.7/en/grant.html
 GrantStmt:
-	grantKeyword PrivElemList onKeyword ObjectTypeOpt PrivLevel toKeyword UserSpecList WithGrantOptionOpt
+	grantKeyword PrivElemList onKeyword OptObjectType PrivLevel toKeyword UserSpecList OptWithGrantOption
 		{
 
 		stmt := &ast.GrantStmt{}
@@ -5646,7 +12351,7 @@ GrantStmt:
 // RevokeStmt
 // See https://dev.mysql.com/doc/refman/5.7/en/revoke.html
 RevokeStmt:
-	revokeKeyword PrivElemList onKeyword ObjectTypeOpt PrivLevel fromKeyword UserSpecList
+	revokeKeyword PrivElemList onKeyword OptObjectType PrivLevel fromKeyword UserSpecList
 		{
 
 		stmt := &ast.RevokeStmt{}
@@ -5700,8 +12405,9 @@ GrantRoleStmt:
 		}
 	;
 
-WithGrantOptionOpt:
+OptWithGrantOption:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -5887,8 +12593,9 @@ PrivType:
 		}
 	;
 
-ObjectTypeOpt:
+OptObjectType:
 	/* EMPTY */
+
 		{
 		$$ = ast.ObjectTypeNone
 		}
@@ -6037,7 +12744,7 @@ RevokeRoleStmt:
 // LoadDataStmt
 // See https://dev.mysql.com/doc/refman/5.7/en/load-data.html
 LoadDataStmt:
-	loadKeyword dataKeyword LocalOpt infileKeyword stringLiteralToken DuplicateOpt intoKeyword tableKeyword TableName FileCharsetClauseOpt FieldsOpt LinesOpt IgnoreLinesOpt ParenthesizedColumnNameOrUserVariableListOpt LoadDataSetSpecOpt
+	loadKeyword dataKeyword OptLocal infileKeyword stringLiteralToken OptDuplicate intoKeyword tableKeyword TableName OptFileCharsetClause OptFields OptLines OptIgnoreLines OptParenthesizedColumnNameOrUserVariableList OptLoadDataSetSpec
 		{
 
 		stmt := &ast.LoadDataStmt{}
@@ -6076,8 +12783,9 @@ LoadDataStmt:
 		}
 	;
 
-IgnoreLinesOpt:
+OptIgnoreLines:
 	/* EMPTY */
+
 		{
 		$$ = uint64(0)
 		}
@@ -6087,19 +12795,21 @@ IgnoreLinesOpt:
 		}
 	;
 
-FileCharsetClauseOpt:
+OptFileCharsetClause:
 	/* EMPTY */
+
 		{
-		$$ = lex.Ident{}
+		$$, yyVAL.nameSpan = "", loc.Span{}
 		}
 	| CharsetOrCharacterSet CharsetName
 		{
-		$$ = $2.(lex.Ident)
+		$$, yyVAL.nameSpan = $2, yyS[yypt].nameSpan
 		}
 	;
 
-LocalOpt:
+OptLocal:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -6109,8 +12819,9 @@ LocalOpt:
 		}
 	;
 
-FieldsOpt:
+OptFields:
 	/* EMPTY */
+
 		{
 
 		escape := "\\"
@@ -6178,55 +12889,23 @@ FieldItem:
 		$$ = fieldItem
 		}
 	| optionallyKeyword enclosedKeyword byKeyword stringLiteralToken
-		{
-
-		str := $4
-		if str != "\\" && len(str) > 1 {
-			yyAppendErr(yylex, ErrWrongFieldTerminators.GenWithStackByArgs())
-			return 1
-		}
-		fieldItem := &ast.FieldItem{}
-		fieldItem.Type = ast.Enclosed
-		fieldItem.Value = str
-		$$ = fieldItem
-		}
+		{ if !buildDelimitedFieldItem(yylex, ast.Enclosed, $4, &$$) { return 1 } }
 	| enclosedKeyword byKeyword stringLiteralToken
-		{
-
-		str := $3
-		if str != "\\" && len(str) > 1 {
-			yyAppendErr(yylex, ErrWrongFieldTerminators.GenWithStackByArgs())
-			return 1
-		}
-		fieldItem := &ast.FieldItem{}
-		fieldItem.Type = ast.Enclosed
-		fieldItem.Value = str
-		$$ = fieldItem
-		}
+		{ if !buildDelimitedFieldItem(yylex, ast.Enclosed, $3, &$$) { return 1 } }
 	| escapedKeyword byKeyword stringLiteralToken
-		{
-
-		str := $3
-		if str != "\\" && len(str) > 1 {
-			yyAppendErr(yylex, ErrWrongFieldTerminators.GenWithStackByArgs())
-			return 1
-		}
-		fieldItem := &ast.FieldItem{}
-		fieldItem.Type = ast.Escaped
-		fieldItem.Value = str
-		$$ = fieldItem
-		}
+		{ if !buildDelimitedFieldItem(yylex, ast.Escaped, $3, &$$) { return 1 } }
 	;
 
-LinesOpt:
+OptLines:
 	/* EMPTY */
+
 		{
 
 		lines := &ast.LinesClause{}
 		lines.Terminated = "\n"
 		$$ = lines
 		}
-	| linesKeyword StartingOpt LinesTerminatedOpt
+	| linesKeyword OptStarting OptLinesTerminated
 		{
 
 		lines := &ast.LinesClause{}
@@ -6236,8 +12915,9 @@ LinesOpt:
 		}
 	;
 
-StartingOpt:
+OptStarting:
 	/* EMPTY */
+
 		{
 		$$ = ""
 		}
@@ -6247,8 +12927,9 @@ StartingOpt:
 		}
 	;
 
-LinesTerminatedOpt:
+OptLinesTerminated:
 	/* EMPTY */
+
 		{
 		$$ = "\n"
 		}
@@ -6258,8 +12939,9 @@ LinesTerminatedOpt:
 		}
 	;
 
-LoadDataSetSpecOpt:
+OptLoadDataSetSpec:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -6323,7 +13005,7 @@ TableLock:
 	;
 
 CreateRoleStmt:
-	createKeyword roleKeyword IfNotExistsOpt RoleSpecList
+	createKeyword roleKeyword OptIfNotExists RoleSpecList
 		{
 
 		// See https://dev.mysql.com/doc/refman/8.0/en/create-role.html
@@ -6339,7 +13021,7 @@ CreateRoleStmt:
 
 /* See http://dev.mysql.com/doc/refman/5.7/en/alter-user.html */
 AlterUserStmt:
-	alterKeyword userKeyword IfExistsOpt UserSpecList
+	alterKeyword userKeyword OptIfExists UserSpecList
 		{
 
 		stmt := &ast.AlterUserStmt{}
@@ -6349,7 +13031,7 @@ AlterUserStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| alterKeyword userKeyword IfExistsOpt userKeyword '(' ')' identifiedKeyword byKeyword AuthString
+	| alterKeyword userKeyword OptIfExists userKeyword '(' ')' identifiedKeyword byKeyword AuthString
 		{
 
 		auth := &ast.AuthOption{}
@@ -6366,7 +13048,7 @@ AlterUserStmt:
 	;
 
 UserSpec:
-	Username AuthOptionOpt
+	Username OptAuthOption
 		{
 
 		userSpec := &ast.UserSpec{}
@@ -6390,9 +13072,10 @@ UserSpecList:
 		}
 	;
 
-ConnectionOptionsOpt:
+OptConnectionOptions:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		l := []*ast.ResourceOption{}
 		$$ = l
 		}
@@ -6450,9 +13133,10 @@ ConnectionOption:
 		}
 	;
 
-RequireClauseOpt:
+OptRequireClause:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		l := []*ast.TslOption{}
 		$$ = l
 		}
@@ -6526,9 +13210,10 @@ RequireListElement:
 		}
 	;
 
-PasswordOrLockOptionListOpt:
+OptPasswordOrLockOptionList:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		l := []*ast.PasswordOrLockOption{}
 		$$ = l
 		}
@@ -6606,13 +13291,15 @@ PasswordExpire:
 
 ClearPasswordExpireOptions:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
 	;
 
-AuthOptionOpt:
+OptAuthOption:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -6658,17 +13345,10 @@ AuthOptionOpt:
 		}
 	;
 
-HashString:
-	stringLiteralToken
-		{
-		$$ = $1
-		}
-	;
-
 // Account Management Statements
 // https://dev.mysql.com/doc/refman/5.7/en/account-management-sql.html
 CreateUserStmt:
-	createKeyword userKeyword IfNotExistsOpt UserSpecList RequireClauseOpt ConnectionOptionsOpt PasswordOrLockOptionListOpt
+	createKeyword userKeyword OptIfNotExists UserSpecList OptRequireClause OptConnectionOptions OptPasswordOrLockOptionList
 		{
 
 		// See https://dev.mysql.com/doc/refman/5.7/en/create-user.html
@@ -6686,7 +13366,7 @@ CreateUserStmt:
 	;
 
 DropRoleStmt:
-	dropKeyword roleKeyword IfExistsOpt RolenameList
+	dropKeyword roleKeyword OptIfExists RolenameList
 		{
 
 		users := make([]*auth.UserIdentity, 0, 10)
@@ -6701,21 +13381,6 @@ DropRoleStmt:
 		$$ = stmt
 
 		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-RestrictOrCascadeOpt:
-	/* EMPTY */
-		{
-		$$ = ast.ReferOptionNoOption
-		}
-	| restrictKeyword
-		{
-		$$ = ast.ReferOptionRestrict
-		}
-	| cascadeKeyword
-		{
-		$$ = ast.ReferOptionCascade
 		}
 	;
 
@@ -6736,353 +13401,9 @@ BinlogStmt:
 		}
 	;
 
-ColumnDefList:
-	ColumnDef
-		{
-		$$ = []*ast.ColumnDef{$1.(*ast.ColumnDef)}
-		}
-	| ColumnDefList ',' ColumnDef
-		{
-		$$ = append($1.([]*ast.ColumnDef), $3.(*ast.ColumnDef))
-		}
-	;
-
-// CREATE DATABASE statement
-// CREATE {DATABASE | SCHEMA} [IF NOT EXISTS] db_name
-// [create_specification] ...
-// create_specification:
-// [DEFAULT] CHARACTER SET [=] charset_name
-// | [DEFAULT] COLLATE [=] collation_name
-CreateDatabaseStmt:
-	createKeyword DatabaseKeyword IfNotExistsOpt DBName DatabaseOptionListOpt
-		{
-
-		stmt := &ast.CreateDatabaseStmt{}
-		stmt.IfNotExists = $3.(bool)
-		stmt.Name = syntaxIdent(yylex, $4.(string), yyS[yypt-1].span)
-		stmt.Options = $5.([]*ast.DatabaseOption)
-
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-// AlterDatabaseStmt
-// See https://dev.mysql.com/doc/refman/5.7/en/alter-database.html
-// 'ALTER DATABASE ... UPGRADE DATA DIRECTORY NAME' is not supported yet.
-// ALTER {DATABASE | SCHEMA} [db_name]
-// alter_specification ...
-// alter_specification:
-// [DEFAULT] CHARACTER SET [=] charset_name
-// | [DEFAULT] COLLATE [=] collation_name
-AlterDatabaseStmt:
-	alterKeyword DatabaseKeyword DBName DatabaseOptionList
-		{
-
-		stmt := &ast.AlterDatabaseStmt{}
-		stmt.Name = syntaxIdent(yylex, $3.(string), yyS[yypt-1].span)
-		stmt.AlterDefaultDatabase = false
-		stmt.Options = $4.([]*ast.DatabaseOption)
-
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| alterKeyword DatabaseKeyword DatabaseOptionList
-		{
-
-		stmt := &ast.AlterDatabaseStmt{}
-		stmt.Name = lex.Ident{Span: loc.InvalidSpan()}
-		stmt.AlterDefaultDatabase = true
-		stmt.Options = $3.([]*ast.DatabaseOption)
-
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-DropDatabaseStmt:
-	dropKeyword DatabaseKeyword IfExistsOpt DBName
-		{
-
-		stmt := &ast.DropDatabaseStmt{}
-		stmt.IfExists = $3.(bool)
-		stmt.Name = syntaxIdent(yylex, $4.(string), yyS[yypt].span)
-
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-DropIndexStmt:
-	dropKeyword indexKeyword IfExistsOpt Identifier onKeyword TableName
-		{
-
-		stmt := &ast.DropIndexStmt{}
-		stmt.IfExists = $3.(bool)
-		stmt.IndexName = syntaxIdent(yylex, $4, yyS[yypt-2].span)
-		stmt.Table = $6.(*ast.TableName)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-CreateSequenceStmt:
-	createKeyword OrReplaceOpt TablePersistenceOpt sequenceKeyword IfNotExistsOpt TableName SequenceOptionListOpt
-		{
-
-		stmt := &ast.CreateSequenceStmt{}
-		stmt.OrReplace = $2.(bool)
-		stmt.Temporary = $3.(bool)
-		stmt.IfNotExists = $5.(bool)
-		stmt.Name = $6.(*ast.TableName)
-		stmt.Options = $7.([]*ast.SequenceOption)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-DropSequenceStmt:
-	dropKeyword sequenceKeyword IfExistsOpt TableNameList
-		{
-
-		stmt := &ast.DropSequenceStmt{}
-		stmt.IfExists = $3.(bool)
-		stmt.Names = $4.([]*ast.TableName)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SequenceOptionListOpt:
-		{
-		/* EMPTY */
-		$$ = []*ast.SequenceOption{}
-		}
-	| SequenceOptionListOpt SequenceOption
-		{
-		$$ = append($1.([]*ast.SequenceOption), $2.(*ast.SequenceOption))
-		}
-	;
-
-SequenceOption:
-	asKeyword IntegerType NumericTypeOptionListOpt
-		{
-
-		tp := newSyntaxType($2.(byte))
-		for _, opt := range $3.([]*ast.TypeOpt) {
-			if opt.IsUnsigned {
-				tp.Unsigned = true
-			}
-			if opt.IsZerofill {
-				tp.Zerofill = true
-			}
-		}
-		tp.SetSpan(yyVAL.span)
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionAs
-		option.Type = tp
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| incrementKeyword byKeyword SequenceSignedInt
-		{
-		option := makeSequenceOption(ast.SequenceOptionIncrement, $3)
-		option.SetSpan(yyVAL.span)
-		$$ = option
-		}
-	| incrementKeyword EqOpt SequenceSignedInt
-		{
-		option := makeSequenceOption(ast.SequenceOptionIncrement, $3)
-		option.SetSpan(yyVAL.span)
-		$$ = option
-		}
-	| minvalueKeyword EqOpt SequenceBoundValue
-		{
-		option := makeSequenceOption(ast.SequenceOptionMinValue, $3)
-		option.SetSpan(yyVAL.span)
-		$$ = option
-		}
-	| noKeyword minvalueKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionNoMinValue
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| nominvalueKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionNoMinValue
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| maxvalueKeyword EqOpt SequenceBoundValue
-		{
-		option := makeSequenceOption(ast.SequenceOptionMaxValue, $3)
-		option.SetSpan(yyVAL.span)
-		$$ = option
-		}
-	| noKeyword maxvalueKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionNoMaxValue
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| nomaxvalueKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionNoMaxValue
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| startKeyword withKeyword SequenceStartValue
-		{
-		option := makeSequenceOption(ast.SequenceOptionStart, $3)
-		option.SetSpan(yyVAL.span)
-		$$ = option
-		}
-	| startKeyword EqOpt SequenceStartValue
-		{
-		option := makeSequenceOption(ast.SequenceOptionStart, $3)
-		option.SetSpan(yyVAL.span)
-		$$ = option
-		}
-	| cacheKeyword EqOpt SequenceSignedInt
-		{
-		option := makeSequenceOption(ast.SequenceOptionCache, $3)
-		option.SetSpan(yyVAL.span)
-		$$ = option
-		}
-	| nocacheKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionNoCache
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| cycleKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionCycle
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| noKeyword cycleKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionNoCycle
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	| nocycleKeyword
-		{
-
-		option := &ast.SequenceOption{}
-		option.Tp = ast.SequenceOptionNoCycle
-		$$ = option
-
-		$$.(*ast.SequenceOption).SetSpan(yyVAL.span)
-		}
-	;
-
-SequenceSignedInt:
-	integerLiteralToken
-		{
-		value, err := sequenceSignedInt(yylex, $1, false, yyS[yypt].span)
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = value
-		}
-	| '+' integerLiteralToken
-		{
-		value, err := sequenceSignedInt(yylex, $2, false, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End})
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = value
-		}
-	| '-' integerLiteralToken
-		{
-		value, err := sequenceSignedInt(yylex, $2, true, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End})
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = value
-		}
-	;
-
-SequenceStartValue:
-	integerLiteralToken
-		{
-		$$ = numericLiteral(yylex, $1, yyS[yypt].span)
-		}
-	| '+' integerLiteralToken
-		{
-		$$ = numericLiteral(yylex, $2, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End})
-		}
-	| '-' integerLiteralToken
-		{
-		value, err := sequenceSignedInt(yylex, $2, true, loc.Span{Start: yyS[yypt-1].span.Start, End: yyS[yypt].span.End})
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = value
-		}
-	;
-
-SequenceBoundValue:
-	NumLiteral
-		{
-		$$ = $1.(ast.ExprNode)
-		}
-	| '+' NumLiteral
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Plus)
-		expr.BaseUnaryExpr.Expr = $2.(ast.ExprNode)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| '-' NumLiteral
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Minus)
-		expr.BaseUnaryExpr.Expr = $2.(ast.ExprNode)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-UndoOpt:
+OptUndo:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -7092,2409 +13413,9 @@ UndoOpt:
 		}
 	;
 
-// Queries
-SelectStmt:
-	SelectStmtWithoutFrom OrderByClauseOpt SelectLimitOpt SelectLockOpt SelectIntoOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		if $4 != nil {
-			lock := $4.(*ast.SelectLockInfo)
-			stmt.LockTp = lock.Type
-			stmt.LockedTables = lock.Tables
-			stmt.LockWaitPolicy = lock.WaitPolicy
-		}
-		lastField := stmt.Fields.Items[len(stmt.Fields.Items)-1]
-		if _, wildcard := lastField.Expr.(*ast.WildcardExpr); !wildcard && !lastField.Alias.Present() {
-			src := yyGetParser(yylex).src
-			var lastEnd int
-			if $2 != nil {
-				lastEnd = yyS[yypt-3].offset - 1
-			} else if $3 != nil {
-				lastEnd = yyS[yypt-2].offset - 1
-			} else if $4 != nil {
-				lastEnd = yyS[yypt-1].offset - 1
-			} else if $5 != nil {
-				lastEnd = yyS[yypt].offset - 1
-			} else {
-				lastEnd = len(src)
-				if src[lastEnd-1] == ';' {
-					lastEnd--
-				}
-			}
-			lastField.SetText(src[int(lastField.Span().Start):lastEnd])
-		}
-		if $2 != nil {
-			stmt.OrderBy = $2.(*ast.OrderByClause)
-		}
-		if $3 != nil {
-			stmt.Limit = $3.(*ast.Limit)
-		}
-		if err := setSelectInto(stmt, $5); err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| SelectStmtWithoutFrom OrderByClauseOpt SelectLimitOpt SelectIntoClause SelectLockOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		if $4 != nil {
-			if err := setSelectInto(stmt, $4); err != nil {
-				yyAppendErr(yylex, err)
-				return 1
-			}
-		}
-		if $5 != nil {
-			lock := $5.(*ast.SelectLockInfo)
-			stmt.LockTp = lock.Type
-			stmt.LockedTables = lock.Tables
-			stmt.LockWaitPolicy = lock.WaitPolicy
-		}
-		lastField := stmt.Fields.Items[len(stmt.Fields.Items)-1]
-		if _, wildcard := lastField.Expr.(*ast.WildcardExpr); !wildcard && !lastField.Alias.Present() {
-			src := yyGetParser(yylex).src
-			var lastEnd int
-			if $2 != nil {
-				lastEnd = yyS[yypt-3].offset - 1
-			} else if $3 != nil {
-				lastEnd = yyS[yypt-2].offset - 1
-			} else if $4 != nil {
-				lastEnd = yyS[yypt-1].offset - 1
-			} else {
-				lastEnd = yyS[yypt].offset - 1
-			}
-			lastField.SetText(src[int(lastField.Span().Start):lastEnd])
-		}
-		if $2 != nil {
-			stmt.OrderBy = $2.(*ast.OrderByClause)
-		}
-		if $3 != nil {
-			stmt.Limit = $3.(*ast.Limit)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| SelectStmtFromDualTable OrderByClauseOpt SelectLimitOpt SelectLockOpt SelectIntoOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		if $2 != nil {
-			stmt.OrderBy = $2.(*ast.OrderByClause)
-		}
-		if $3 != nil {
-			stmt.Limit = $3.(*ast.Limit)
-		}
-		if $4 != nil {
-			lock := $4.(*ast.SelectLockInfo)
-			stmt.LockTp = lock.Type
-			stmt.LockedTables = lock.Tables
-			stmt.LockWaitPolicy = lock.WaitPolicy
-		}
-		if err := setSelectInto(stmt, $5); err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| SelectStmtFromDualTable OrderByClauseOpt SelectLimitOpt SelectIntoClause SelectLockOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		if $2 != nil {
-			stmt.OrderBy = $2.(*ast.OrderByClause)
-		}
-		if $3 != nil {
-			stmt.Limit = $3.(*ast.Limit)
-		}
-		if err := setSelectInto(stmt, $4); err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		if $5 != nil {
-			lock := $5.(*ast.SelectLockInfo)
-			stmt.LockTp = lock.Type
-			stmt.LockedTables = lock.Tables
-			stmt.LockWaitPolicy = lock.WaitPolicy
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| SelectStmtFromTable OrderByClauseOpt SelectLimitOpt SelectLockOpt SelectIntoOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		if $4 != nil {
-			lock := $4.(*ast.SelectLockInfo)
-			stmt.LockTp = lock.Type
-			stmt.LockedTables = lock.Tables
-			stmt.LockWaitPolicy = lock.WaitPolicy
-		}
-		if $2 != nil {
-			stmt.OrderBy = $2.(*ast.OrderByClause)
-		}
-		if $3 != nil {
-			stmt.Limit = $3.(*ast.Limit)
-		}
-		if err := setSelectInto(stmt, $5); err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| SelectStmtFromTable OrderByClauseOpt SelectLimitOpt SelectIntoClause SelectLockOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		if $4 != nil {
-			if err := setSelectInto(stmt, $4); err != nil {
-				yyAppendErr(yylex, err)
-				return 1
-			}
-		}
-		if $5 != nil {
-			lock := $5.(*ast.SelectLockInfo)
-			stmt.LockTp = lock.Type
-			stmt.LockedTables = lock.Tables
-			stmt.LockWaitPolicy = lock.WaitPolicy
-		}
-		if $2 != nil {
-			stmt.OrderBy = $2.(*ast.OrderByClause)
-		}
-		if $3 != nil {
-			stmt.Limit = $3.(*ast.Limit)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-SelectStmtWithoutFrom:
-	SelectStmtBasic WhereClauseOpt GroupByClauseOpt HavingClauseOpt WindowClauseOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		if $2 != nil {
-			stmt.Where = $2.(ast.ExprNode)
-		}
-		if $3 != nil {
-			stmt.GroupBy = $3.(*ast.GroupByClause)
-		}
-		if $4 != nil {
-			stmt.Having = $4.(ast.ExprNode)
-		}
-		if $5 != nil {
-			stmt.WindowSpecs = $5.([]pkast.WindowSpecNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-ProcedureAnalyseClause:
-	procedureKeyword analyseKeyword '(' ExpressionListOpt ')'
-		{
-
-		procedureAnalyseClause := &ast.ProcedureAnalyseClause{}
-		procedureAnalyseClause.Args = $4
-		$$ = procedureAnalyseClause
-
-		$$.(*ast.ProcedureAnalyseClause).SetSpan(yyVAL.span)
-		}
-	;
-
-FromDual:
-	fromKeyword dualKeyword
-	;
-
-WithClause:
-	withKeyword WithList
-		{
-
-		withClause := &ast.WithClause{}
-		withClause.BaseWithClause.CTEs = $2.([]ast.CTENode)
-
-		withClause.SetSpan(yyVAL.span)
-		$$ = withClause
-		}
-	| withKeyword recursiveKeyword WithList WithCycleOpt
-		{
-
-		withClause := &ast.WithClause{}
-		withClause.BaseWithClause.IsRecursive = true
-		withClause.BaseWithClause.CTEs = $3.([]ast.CTENode)
-		withClause.CycleColumns = $4.([]lex.Ident)
-
-		withClause.SetSpan(yyVAL.span)
-		$$ = withClause
-		}
-	;
-
-WithCycleOpt:
-		{
-		/* EMPTY */
-		$$ = []lex.Ident{}
-		}
-	| cycleKeyword ColumnList restrictKeyword
-		{
-		$$ = $2.([]lex.Ident)
-		}
-	;
-
-WithList:
-	WithClauseItem
-		{
-		$$ = []ast.CTENode{$1.(ast.CTENode)}
-		}
-	| WithList ',' WithClauseItem
-		{
-		$$ = append($1.([]ast.CTENode), $3.(ast.CTENode))
-		}
-	;
-
-WithClauseItem:
-	Identifier ParenthesizedColumnListOpt asKeyword CTEBody
-		{
-
-		cte := &ast.CommonTableExpression{}
-		cte.BaseCommonTableExpression.Name = syntaxIdent(yylex, $1, yyS[yypt-3].span)
-		cte.BaseCommonTableExpression.Columns = $2.([]lex.Ident)
-		cte.BaseCommonTableExpression.Query = $4.(ast.StmtNode)
-
-		cte.SetSpan(yyVAL.span)
-		$$ = cte
-		}
-	;
-
-CTEBody:
-	'(' SelectStmt ')'
-		{
-		$$ = $2.(*ast.SelectStmt)
-		}
-	| '(' SetOprStmt ')'
-		{
-		$$ = $2.(*ast.SetOprStmt)
-		}
-	| '(' ValuesSetOprStmt ')'
-		{
-		$$ = $2.(*ast.SetOprStmt)
-		}
-	| '(' WithSelectStmt ')'
-		{
-		$$ = $2.(ast.QueryNode)
-		}
-	| '(' ParenthesizedQueryStmt ')'
-		{
-		$$ = $2.(ast.QueryNode)
-		}
-	;
-
-ParenthesizedColumnListOpt:
-		{
-		/* EMPTY */
-		$$ = []lex.Ident{}
-		}
-	| '(' ColumnList ')'
-		{
-		$$ = $2.([]lex.Ident)
-		}
-	;
-
-SelectStmtBasic:
-	selectKeyword SelectStmtOptions SelectStmtFieldList SelectIntoOpt
-		{
-
-		options := $2.(*selectOptionState)
-		stmt := &ast.SelectStmt{}
-		stmt.BaseSelectStmt.Distinct = options.distinct
-		stmt.BaseSelectStmt.Fields = $3.(*ast.FieldList)
-		stmt.SelectStmtOpts = options.options
-
-		if into, ok := $4.(*ast.SelectIntoStatement); ok && into != nil {
-			into.BeforeFrom = true
-		}
-		if err := setSelectInto(stmt, $4); err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		$$ = stmt
-		}
-	;
-
-SelectStmtFromDualTable:
-	SelectStmtBasic FromDual WhereClauseOpt GroupByClauseOpt HavingClauseOpt WindowClauseOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		lastField := stmt.Fields.Items[len(stmt.Fields.Items)-1]
-		if _, wildcard := lastField.Expr.(*ast.WildcardExpr); !wildcard && !lastField.Alias.Present() {
-			lastEnd := yyS[yypt-4].offset - 1
-			lastField.SetText(yyGetParser(yylex).src[int(lastField.Span().Start):lastEnd])
-		}
-		if $3 != nil {
-			stmt.Where = $3.(ast.ExprNode)
-		}
-		if $4 != nil {
-			stmt.GroupBy = $4.(*ast.GroupByClause)
-		}
-		if $5 != nil {
-			stmt.Having = $5.(ast.ExprNode)
-		}
-		if $6 != nil {
-			stmt.WindowSpecs = $6.([]pkast.WindowSpecNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-SelectStmtFromTable:
-	SelectStmtBasic fromKeyword TableRefsClause WhereClauseOpt GroupByClauseOpt HavingClauseOpt WindowClauseOpt
-		{
-		stmt := $1.(*ast.SelectStmt)
-		stmt.From = $3.(*ast.TableRefsClause)
-		lastField := stmt.Fields.Items[len(stmt.Fields.Items)-1]
-		if _, wildcard := lastField.Expr.(*ast.WildcardExpr); !wildcard && !lastField.Alias.Present() {
-			lastEnd := yyGetParser(yylex).endOffset(&yyS[yypt-5])
-			lastField.SetText(yyGetParser(yylex).src[int(lastField.Span().Start):lastEnd])
-		}
-		if $4 != nil {
-			stmt.Where = $4.(ast.ExprNode)
-		}
-		if $5 != nil {
-			stmt.GroupBy = $5.(*ast.GroupByClause)
-		}
-		if $6 != nil {
-			stmt.Having = $6.(ast.ExprNode)
-		}
-		if $7 != nil {
-			stmt.WindowSpecs = $7.([]pkast.WindowSpecNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-FieldList:
-	Field
-		{
-		$$ = []*ast.SelectItem{$1.(*ast.SelectItem)}
-		}
-	| FieldList ',' Field
-		{
-		fl := $1
-		last := fl[len(fl)-1]
-		if _, wildcard := last.Expr.(*ast.WildcardExpr); !wildcard && !last.Alias.Present() {
-			lastEnd := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-			last.SetText(yyGetParser(yylex).src[int(last.Span().Start):lastEnd])
-		}
-		$$ = append(fl, $3.(*ast.SelectItem))
-		}
-	;
-
-Field:
-	'*'
-		{
-
-		var qualifier ast.QualifiedName = syntaxName()
-		var wildcardSpan loc.Span = yyVAL.span
-
-		wildcard := &ast.WildcardExpr{}
-		wildcard.Qualifier = qualifier
-
-		wildcard.SetSpan(wildcardSpan)
-		var expr ast.ExprNode = (*ast.WildcardExpr)(wildcard)
-
-		var alias lex.Ident = lex.Ident{Span: loc.InvalidSpan()}
-		var itemSpan loc.Span = yyVAL.span
-
-		selectItem := &ast.SelectItem{}
-		selectItem.Expr = expr
-		selectItem.Alias = alias
-
-		selectItem.SetSpan(itemSpan)
-		$$ = (*ast.SelectItem)(selectItem)
-		}
-	| Identifier '.' '*'
-		{
-
-		name := syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span))
-		var qualifier ast.QualifiedName = name
-		var wildcardSpan loc.Span = yyVAL.span
-
-		wildcard := &ast.WildcardExpr{}
-		wildcard.Qualifier = qualifier
-
-		wildcard.SetSpan(wildcardSpan)
-		var expr ast.ExprNode = (*ast.WildcardExpr)(wildcard)
-
-		var alias lex.Ident = lex.Ident{Span: loc.InvalidSpan()}
-		var itemSpan loc.Span = yyVAL.span
-
-		selectItem := &ast.SelectItem{}
-		selectItem.Expr = expr
-		selectItem.Alias = alias
-
-		selectItem.SetSpan(itemSpan)
-		$$ = (*ast.SelectItem)(selectItem)
-		}
-	| Identifier '.' Identifier '.' '*'
-		{
-
-		name := syntaxName(
-			syntaxIdent(yylex, $1, yyS[yypt-4].span),
-			syntaxIdent(yylex, $3, yyS[yypt-2].span),
-		)
-		var qualifier ast.QualifiedName = name
-		var wildcardSpan loc.Span = yyVAL.span
-
-		wildcard := &ast.WildcardExpr{}
-		wildcard.Qualifier = qualifier
-
-		wildcard.SetSpan(wildcardSpan)
-		var expr ast.ExprNode = (*ast.WildcardExpr)(wildcard)
-
-		var alias lex.Ident = lex.Ident{Span: loc.InvalidSpan()}
-		var itemSpan loc.Span = yyVAL.span
-
-		selectItem := &ast.SelectItem{}
-		selectItem.Expr = expr
-		selectItem.Alias = alias
-
-		selectItem.SetSpan(itemSpan)
-		$$ = (*ast.SelectItem)(selectItem)
-		}
-	| Expression FieldAsNameOpt
-		{
-
-		// Build lexical data here rather than boxing aliases in the semantic union.
-		var expr ast.ExprNode = $1
-		var alias lex.Ident = syntaxIdent(yylex, $2, yyS[yypt].span)
-		var resultSpan loc.Span = yyVAL.span
-
-		selectItem := &ast.SelectItem{}
-		selectItem.Expr = expr
-		selectItem.Alias = alias
-
-		selectItem.SetSpan(resultSpan)
-		$$ = (*ast.SelectItem)(selectItem)
-		}
-	;
-
-FieldAsNameOpt:
-	/* EMPTY */
-		{
-		$$ = ""
-		}
-	| FieldAsName
-		{
-		$$ = $1
-		}
-	;
-
-FieldAsName:
-	Identifier
-		{
-		$$ = $1
-		}
-	| asKeyword Identifier
-		{
-		$$ = $2
-		yyVAL.span = yyS[yypt].span
-		}
-	| stringLiteralToken
-		{
-		$$ = $1
-		}
-	| asKeyword stringLiteralToken
-		{
-		$$ = $2
-		yyVAL.span = yyS[yypt].span
-		}
-	| asKeyword WindowFuncAliasName
-		{
-		$$ = $2
-		yyVAL.span = yyS[yypt].span
-		}
-	;
-
-/* Window function keywords are non-reserved in MariaDB and may name aliases. */
-WindowFuncAliasName:
-	leadKeyword
-		{
-		$$ = $1
-		}
-	| rankKeyword
-		{
-		$$ = $1
-		}
-	| lagKeyword
-		{
-		$$ = $1
-		}
-	| ntileKeyword
-		{
-		$$ = $1
-		}
-	| firstValueKeyword
-		{
-		$$ = $1
-		}
-	| lastValueKeyword
-		{
-		$$ = $1
-		}
-	| rowNumberKeyword
-		{
-		$$ = $1
-		}
-	| denseRankKeyword
-		{
-		$$ = $1
-		}
-	| cumeDistKeyword
-		{
-		$$ = $1
-		}
-	| percentRankKeyword
-		{
-		$$ = $1
-		}
-	| nthValueKeyword
-		{
-		$$ = $1
-		}
-	;
-
-TableRefsClause:
-	TableRefs
-		{
-
-		fromClause := &ast.TableRefsClause{}
-		fromClause.BaseFromClause.Table = $1.(*ast.JoinExpr)
-
-		fromClause.SetSpan(yyVAL.span)
-		$$ = fromClause
-		}
-	;
-
-TableRefs:
-	EscapedTableRef
-		{
-
-		if join, ok := $1.(*ast.JoinExpr); ok {
-			$$ = join
-		} else {
-			var resultSpan loc.Span = yyVAL.span
-			expr := pkast.BaseJoinExpr{}
-			expr.Left = $1.(ast.ResultSetNode)
-			var base pkast.BaseJoinExpr = expr
-
-			join := &ast.JoinExpr{}
-			join.BaseJoinExpr = base
-
-			join.SetSpan(resultSpan)
-			$$ = (*ast.JoinExpr)(join)
-
-		}
-		}
-	| TableRefs ',' EscapedTableRef
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $3.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	;
-
-EscapedTableRef:
-	TableRef %prec belowSetPrecedence
-		{
-		$$ = $1
-		}
-	;
-
-TableRef:
-	TableFactor
-		{
-		$$ = $1
-		}
-	| JoinTable
-		{
-		$$ = $1
-		}
-	;
-
-TableFactor:
-	TableName PartitionNameListOpt TableAsNameOpt IndexHintListOpt
-		{
-		tn := $1.(*ast.TableName)
-		tn.PartitionNames = $2.([]lex.Ident)
-		if len(tn.PartitionNames) > 0 {
-			tn.SetSpan(loc.Cover(tn.Span(), yyS[yypt-2].span))
-		}
-		tableSource := $3.(*ast.TableSource)
-		tableSource.Source = tn
-		tableSource.IndexHints = $4.([]*ast.IndexHint)
-		tableSource.SetSpan(yyVAL.span)
-		$$ = tableSource
-		}
-	| SubSelect TableAsName ParenthesizedColumnListOpt
-		{
-		tableSource := $2.(*ast.TableSource)
-		tableSource.Source, tableSource.Columns = $1.(*ast.SubqueryExpr).Query, $3.([]lex.Ident)
-		tableSource.SetSpan(yyVAL.span)
-		$$ = tableSource
-		}
-	| '(' ValuesStmt ')' TableAsName ParenthesizedColumnListOpt
-		{
-		tableSource := $4.(*ast.TableSource)
-		tableSource.Source, tableSource.Columns = $2.(*ast.ValuesStmt), $5.([]lex.Ident)
-		tableSource.SetSpan(yyVAL.span)
-		$$ = tableSource
-		}
-	| '(' TableRefs ')'
-		{
-		parser := yyGetParser(yylex)
-		if parser.joinGroups == nil {
-			parser.joinGroups = make(map[*ast.JoinExpr]bool)
-		}
-		join := $2.(*ast.JoinExpr)
-		parser.joinGroups[join] = true
-		join.SetSpan(yyVAL.span)
-		$$ = join
-		}
-	/* https://dev.mysql.com/doc/refman/8.0/en/lateral-derived-tables.html */
-	| lateralKeyword '(' SelectStmt ')' TableAsName
-		{
-		selectStmt := $3.(*ast.SelectStmt)
-		endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-		yyGetParser(yylex).setLastSelectFieldText(selectStmt, endOffset)
-		tableSource := $5.(*ast.TableSource)
-		tableSource.Source, tableSource.Lateral = selectStmt, true
-		tableSource.SetSpan(yyVAL.span)
-		$$ = tableSource
-		}
-	/* https://dev.mysql.com/doc/refman/8.0/en/lateral-derived-tables.html */
-	| lateralKeyword '(' SetOprStmt ')' TableAsName
-		{
-		tableSource := $5.(*ast.TableSource)
-		tableSource.Source, tableSource.Lateral = $3.(*ast.SetOprStmt), true
-		tableSource.SetSpan(yyVAL.span)
-		$$ = tableSource
-		}
-	/* https://dev.mysql.com/doc/refman/8.0/en/json-table-functions.html */
-	| JSONTableExpr TableAsName
-		{
-		tableSource := $2.(*ast.TableSource)
-		tableSource.Source = $1.(*ast.JSONTable)
-		tableSource.SetSpan(yyVAL.span)
-		$$ = tableSource
-		}
-	;
-
-JoinTable:
-	TableRef InnerJoinOperator TableRef %prec conditionlessJoinPrecedence /* Use %prec to evaluate production TableRef before cross join */
-		{
-		j := yyGetParser(yylex).addCrossJoin($1.(ast.ResultSetNode), $3.(ast.ResultSetNode))
-		j.SetSpan(yyVAL.span)
-		$$ = j
-		}
-	| TableRef InnerJoinOperator TableRef onKeyword Expression
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $3.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		expr.On = $5
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	| TableRef InnerJoinOperator TableRef usingKeyword '(' ColumnNameList ')'
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $3.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		expr.Using = $6.([]ast.QualifiedName)
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	| TableRef JoinType OuterOpt joinKeyword TableRef onKeyword Expression
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $5.(ast.ResultSetNode)
-		expr.Type = $2.(pkast.JoinType)
-		expr.On = $7
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	| TableRef JoinType OuterOpt joinKeyword TableRef usingKeyword '(' ColumnNameList ')'
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $5.(ast.ResultSetNode)
-		expr.Type = $2.(pkast.JoinType)
-		expr.Using = $8.([]ast.QualifiedName)
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	| TableRef naturalKeyword joinKeyword TableRef
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $4.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		expr.Natural = true
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	| TableRef naturalKeyword innerKeyword joinKeyword TableRef
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $5.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		expr.Natural = true
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	| TableRef naturalKeyword JoinType OuterOpt joinKeyword TableRef
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $6.(ast.ResultSetNode)
-		expr.Type = $3.(pkast.JoinType)
-		expr.Natural = true
-		var base pkast.BaseJoinExpr = expr
-
-		join := &ast.JoinExpr{}
-		join.BaseJoinExpr = base
-
-		join.SetSpan(resultSpan)
-		$$ = (*ast.JoinExpr)(join)
-		}
-	| TableRef straightJoinKeyword TableRef
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $3.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		var base pkast.BaseJoinExpr = expr
-
-		joinExpr := &ast.JoinExpr{}
-		joinExpr.BaseJoinExpr = base
-
-		joinExpr.SetSpan(resultSpan)
-		join := (*ast.JoinExpr)(joinExpr)
-
-		join.StraightJoin = true
-		$$ = join
-		}
-	| TableRef straightJoinKeyword TableRef onKeyword Expression
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $3.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		expr.On = $5
-		var base pkast.BaseJoinExpr = expr
-
-		joinExpr := &ast.JoinExpr{}
-		joinExpr.BaseJoinExpr = base
-
-		joinExpr.SetSpan(resultSpan)
-		join := (*ast.JoinExpr)(joinExpr)
-
-		join.StraightJoin = true
-		$$ = join
-		}
-	| TableRef straightJoinKeyword TableRef usingKeyword '(' ColumnNameList ')'
-		{
-
-		var resultSpan loc.Span = yyVAL.span
-		expr := pkast.BaseJoinExpr{}
-		expr.Left = $1.(ast.ResultSetNode)
-		expr.Right = $3.(ast.ResultSetNode)
-		expr.Type = pkast.JoinTypeInner
-		expr.Using = $6.([]ast.QualifiedName)
-		var base pkast.BaseJoinExpr = expr
-
-		joinExpr := &ast.JoinExpr{}
-		joinExpr.BaseJoinExpr = base
-
-		joinExpr.SetSpan(resultSpan)
-		join := (*ast.JoinExpr)(joinExpr)
-
-		join.StraightJoin = true
-		$$ = join
-		}
-	;
-
-JoinType:
-	leftKeyword
-		{
-		$$ = pkast.JoinTypeLeft
-		}
-	| rightKeyword
-		{
-		$$ = pkast.JoinTypeRight
-		}
-	;
-
-OuterOpt:
-	/* EMPTY */
-		{
-
-		}
-	| outerKeyword
-	;
-
-InnerJoinOperator:
-	joinKeyword
-	| crossKeyword joinKeyword
-	| innerKeyword joinKeyword
-	;
-
-TableName:
-	Identifier
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-
-		tableName := &ast.TableName{}
-		tableName.BaseTableRef.Name = name
-
-		tableName.SetSpan(name.Span)
-		$$ = (*ast.TableName)(tableName)
-		}
-	| FunctionNameIdentifier
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-
-		tableName := &ast.TableName{}
-		tableName.BaseTableRef.Name = name
-
-		tableName.SetSpan(name.Span)
-		$$ = (*ast.TableName)(tableName)
-		}
-	| Identifier '.' Identifier
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span))
-
-		tableName := &ast.TableName{}
-		tableName.BaseTableRef.Name = name
-
-		tableName.SetSpan(name.Span)
-		$$ = (*ast.TableName)(tableName)
-		}
-	| Identifier '.' '*'
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span))
-
-		tableName := &ast.TableName{}
-		tableName.BaseTableRef.Name = name
-
-		tableName.SetSpan(name.Span)
-		$$ = (*ast.TableName)(tableName)
-		}
-	;
-
-/* Only these function tokens remain table names before '('; SYSDATE is rejected. */
-FunctionNameIdentifier:
-	addDateFunction
-	| subtractDateFunction
-	| userFunction
-	;
-
-/* Stored routine names may shadow a built-in function token, unlike table names. */
-RoutineName:
-	TableName
-	| sysDateFunction
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-
-		tableName := &ast.TableName{}
-		tableName.BaseTableRef.Name = name
-
-		tableName.SetSpan(name.Span)
-		$$ = (*ast.TableName)(tableName)
-		}
-	;
-
-TableNameList:
-	TableName
-		{
-		tbl := []*ast.TableName{$1.(*ast.TableName)}
-		$$ = tbl
-		}
-	| TableNameList ',' TableName
-		{
-		$$ = append($1.([]*ast.TableName), $3.(*ast.TableName))
-		}
-	;
-
-ValuesStmt:
-	ValuesStmtKeyword ValuesRowList
-		{
-
-		stmt := &ast.ValuesStmt{}
-		stmt.BaseValuesStmt.Rows = $2.([]pkast.RowNode)
-		stmt.ValuesKeywordOffset = $1.(int)
-
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-ValuesStmtKeyword:
-	valuesKeyword
-		{
-		$$ = yyGetParser(yylex).startOffset(&yyS[yypt])
-		}
-	;
-
-TableStmt:
-	tableKeyword TableName
-		{
-
-		stmt := &ast.TableStmt{}
-		stmt.BaseTableStmt.Table = $2.(*ast.TableName)
-
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-ValuesRowList:
-	ValuesRow
-		{
-		$$ = []pkast.RowNode{$1.(*ast.RowExpr)}
-		}
-	| ValuesRowList ',' ValuesRow
-		{
-		rows := $1.([]pkast.RowNode)
-		next := $3.(*ast.RowExpr)
-		if rows[0].(*ast.RowExpr).OmitRowKeyword != next.OmitRowKeyword {
-			yyAppendErr(yylex, yyErrorf(yylex, "VALUES cannot mix ROW and parenthesized row forms"))
-			return 1
-		}
-		$$ = append(rows, next)
-		}
-	;
-
-ValuesRow:
-	rowKeyword '(' ExpressionList ')'
-		{
-
-		expr := &ast.RowExpr{}
-		expr.BaseRowExpr.Items = $3
-
-		expr.SetSpan(yyVAL.span)
-		$$ = expr
-		}
-	| '(' ExpressionList ')'
-		{
-
-		expr := &ast.RowExpr{}
-		expr.BaseRowExpr.Items = $2
-		expr.OmitRowKeyword = true
-
-		expr.SetSpan(yyVAL.span)
-		$$ = expr
-		}
-	;
-
-QuickOpt:
-	%prec emptyPrecedence
-		{
-		$$ = false
-		}
-	| quickKeyword
-		{
-		$$ = true
-		}
-	;
-
-TableAsNameOpt:
-	/* EMPTY */
-		{
-
-		tableSource := &ast.TableSource{}
-		tableSource.BaseTableSource.Alias = lex.Ident{Span: loc.InvalidSpan()}
-		$$ = tableSource
-		}
-	| TableAsName
-		{
-		$$ = $1
-		}
-	;
-
-TableAsName:
-	Identifier
-		{
-
-		tableSource := &ast.TableSource{}
-		tableSource.BaseTableSource.Alias = syntaxIdent(yylex, $1, yyS[yypt].span)
-		$$ = tableSource
-		}
-	| asKeyword Identifier
-		{
-
-		tableSource := &ast.TableSource{}
-		tableSource.BaseTableSource.Alias = syntaxIdent(yylex, $2, yyS[yypt].span)
-		$$ = tableSource
-		}
-	;
-
-IndexHintType:
-	useKeyword KeyOrIndex
-		{
-		$$ = ast.HintUse
-		}
-	| ignoreKeyword KeyOrIndex
-		{
-		$$ = ast.HintIgnore
-		}
-	| forceKeyword KeyOrIndex
-		{
-		$$ = ast.HintForce
-		}
-	;
-
-IndexHintScopeOpt:
-	/* EMPTY */
-		{
-		$$ = ast.HintForScan
-		}
-	| forKeyword joinKeyword
-		{
-		$$ = ast.HintForJoin
-		}
-	| forKeyword orderKeyword byKeyword
-		{
-		$$ = ast.HintForOrderBy
-		}
-	| forKeyword groupKeyword byKeyword
-		{
-		$$ = ast.HintForGroupBy
-		}
-	;
-
-IndexHint:
-	IndexHintType IndexHintScopeOpt '(' IndexNameListOpt ')'
-		{
-
-		hint := &ast.IndexHint{}
-		hint.IndexNames = $4.([]lex.Ident)
-		hint.Span = yyVAL.span
-		hint.HintType = $1.(ast.IndexHintType)
-		hint.HintScope = $2.(ast.IndexHintScope)
-		$$ = hint
-		}
-	;
-
-IndexNameListOpt:
-	/* EMPTY */
-		{
-		var nameList []lex.Ident
-		$$ = nameList
-		}
-	| Identifier
-		{
-		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
-		}
-	| IndexNameListOpt ',' Identifier
-		{
-		$$ = append($1.([]lex.Ident), syntaxIdent(yylex, $3, yyS[yypt].span))
-		}
-	| primaryKeyword
-		{
-		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
-		}
-	;
-
-IndexHintList:
-	IndexHint
-		{
-		$$ = []*ast.IndexHint{$1.(*ast.IndexHint)}
-		}
-	| IndexHintList IndexHint
-		{
-		$$ = append($1.([]*ast.IndexHint), $2.(*ast.IndexHint))
-		}
-	;
-
-IndexHintListOpt:
-	/* EMPTY */
-		{
-		var hintList []*ast.IndexHint
-		$$ = hintList
-		}
-	| IndexHintList
-		{
-		$$ = $1
-		}
-	;
-
-WhereClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| WhereClause
-		{
-		$$ = $1
-		}
-	;
-
-WhereClause:
-	whereKeyword Expression
-		{
-		$$ = $2
-		}
-	;
-
-GroupByClause:
-	groupKeyword byKeyword ByList GroupByWithOpt
-		{
-		gc := syntaxGroupBy($3.([]*syntaxByItem), yyVAL.span)
-		switch $4.(int) {
-		case 1:
-			gc.WithRollup = true
-		case 2:
-			gc.WithCube = true
-		case 3:
-			gc.CheckOption = model.CheckOptionCascaded
-			gc.HasCheckOption = true
-		case 4:
-			gc.CheckOption = model.CheckOptionLocal
-			gc.HasCheckOption = true
-		}
-		$$ = gc
-		}
-	;
-
-GroupByWithOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = 0
-		}
-	| withKeyword rollupKeyword
-		{
-		$$ = 1
-		}
-	| withKeyword cubeKeyword
-		{
-		$$ = 2
-		}
-	| withKeyword cascadedKeyword checkKeyword optionKeyword
-		{
-		$$ = 3
-		}
-	| withKeyword localKeyword checkKeyword optionKeyword
-		{
-		$$ = 4
-		}
-	;
-
-HavingClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| havingKeyword Expression
-		{
-		$2.SetSpan(yyS[yypt].span)
-		$$ = $2
-		}
-	;
-
-IfExistsOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| ifKeyword existsKeyword
-		{
-		$$ = true
-		}
-	;
-
-IfNotExistsOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| ifKeyword notKeyword existsKeyword
-		{
-		$$ = true
-		}
-	;
-
-IgnoreOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| ignoreKeyword
-		{
-		$$ = true
-		}
-	;
-
-IndexNameOpt:
-	/* EMPTY */
-		{
-		$$ = lex.Ident{Span: loc.InvalidSpan()}
-		}
-	| Identifier
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	;
-
-//"index name"
-IndexOptionListOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| IndexOptionListOpt IndexOption
-		{
-		// Merge the options
-		if $1 == nil {
-			$$ = $2
-		} else {
-			mergedOptions := $1.(*ast.IndexOption)
-			nextOption := $2.(*ast.IndexOption)
-			if len(nextOption.Comment) > 0 {
-				mergedOptions.Comment = nextOption.Comment
-			} else if nextOption.Tp != 0 {
-				mergedOptions.Tp = nextOption.Tp
-			} else if nextOption.KeyBlockSize > 0 {
-				mergedOptions.KeyBlockSize = nextOption.KeyBlockSize
-			}
-			$$ = mergedOptions
-		}
-		}
-	;
-
-IndexOption:
-	keyBlockSizeKeyword EqOpt LengthNum
-		{
-
-		option := &ast.IndexOption{}
-		option.KeyBlockSize = $3.(uint64)
-		$$ = option
-
-		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
-		}
-	| IndexType
-		{
-
-		option := &ast.IndexOption{}
-		option.Tp = $1.(model.IndexType)
-		$$ = option
-
-		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
-		}
-	| typeKeyword btreeKeyword
-		{
-
-		option := &ast.IndexOption{}
-		option.Tp = model.IndexTypeBtree
-		$$ = option
-
-		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
-		}
-	| typeKeyword hashKeyword
-		{
-
-		option := &ast.IndexOption{}
-		option.Tp = model.IndexTypeHash
-		$$ = option
-
-		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
-		}
-	| typeKeyword rtreeKeyword
-		{
-
-		option := &ast.IndexOption{}
-		option.Tp = model.IndexTypeRtree
-		$$ = option
-
-		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
-		}
-	| commentKeyword stringLiteralToken
-		{
-
-		option := &ast.IndexOption{}
-		option.Comment = $2
-		$$ = option
-
-		$$.(*ast.IndexOption).SetSpan(yyVAL.span)
-		}
-	;
-
-IndexType:
-	usingKeyword btreeKeyword
-		{
-		$$ = model.IndexTypeBtree
-		}
-	| usingKeyword hashKeyword
-		{
-		$$ = model.IndexTypeHash
-		}
-	| usingKeyword rtreeKeyword
-		{
-		$$ = model.IndexTypeRtree
-		}
-	;
-
-IndexTypeOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| IndexType
-		{
-		$$ = $1
-		}
-	;
-
-CreateIndexTypeOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| IndexType
-		{
-		$$ = $1
-		}
-	| typeKeyword btreeKeyword
-		{
-		$$ = model.IndexTypeBtree
-		}
-	| typeKeyword hashKeyword
-		{
-		$$ = model.IndexTypeHash
-		}
-	| typeKeyword rtreeKeyword
-		{
-		$$ = model.IndexTypeRtree
-		}
-	;
-
-OrderByClause:
-	orderKeyword byKeyword ByList
-		{
-		$$ = syntaxOrderBy($3.([]*syntaxByItem), yyVAL.span)
-		}
-	;
-
-WithinGroupOrderBy:
-	orderKeyword byKeyword ByItem
-		{
-		$$ = syntaxOrderBy([]*syntaxByItem{$3.(*syntaxByItem)}, yyVAL.span)
-		}
-	;
-
-OrderByClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| OrderByClause
-		{
-		$$ = $1
-		}
-	;
-
-BitExpr:
-	BitExpr '|' BitExpr
-		{
-
-		var op opcode.Op = opcode.Or
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr '&' BitExpr
-		{
-
-		var op opcode.Op = opcode.And
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr shiftLeftToken BitExpr
-		{
-
-		var op opcode.Op = opcode.LeftShift
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr shiftRightToken BitExpr
-		{
-
-		var op opcode.Op = opcode.RightShift
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr '+' BitExpr
-		{
-
-		var op opcode.Op = opcode.Plus
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr '-' BitExpr
-		{
-
-		var op opcode.Op = opcode.Minus
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr '+' intervalKeyword Expression TimeUnit %prec '+'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, "DATE_ADD", loc.InvalidSpan())
-		expr.BaseCallExpr.Args = []ast.ExprNode{
-			$1,
-			$4,
-		}
-		expr.Unit = syntaxIdent(yylex, $5, yyS[yypt].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| BitExpr '-' intervalKeyword Expression TimeUnit %prec '+'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, "DATE_SUB", loc.InvalidSpan())
-		expr.BaseCallExpr.Args = []ast.ExprNode{
-			$1,
-			$4,
-		}
-		expr.Unit = syntaxIdent(yylex, $5, yyS[yypt].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| BitExpr '*' BitExpr
-		{
-
-		var op opcode.Op = opcode.Mul
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr '/' BitExpr
-		{
-
-		var op opcode.Op = opcode.Div
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr '%' BitExpr
-		{
-
-		var op opcode.Op = opcode.Mod
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr divKeyword BitExpr
-		{
-
-		var op opcode.Op = opcode.IntDiv
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr modKeyword BitExpr
-		{
-
-		var op opcode.Op = opcode.Mod
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BitExpr '^' BitExpr
-		{
-
-		var op opcode.Op = opcode.Xor
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| SimpleExpr %prec emptyPrecedence
-	;
-
-ByList:
-	ByItem
-		{
-		$$ = []*syntaxByItem{$1.(*syntaxByItem)}
-		}
-	| ByList ',' ByItem
-		{
-		$$ = append($1.([]*syntaxByItem), $3.(*syntaxByItem))
-		}
-	;
-
-ByItem:
-	Expression SortDirectionOpt
-		{
-
-		expr := $1
-		if literal, ok := expr.(*ast.LiteralExpr); ok {
-			switch literal.Kind {
-			case pkast.LiteralBoolean:
-				position := 0
-				if literal.Value == "true" {
-					position = 1
-				}
-				positionExpr := &ast.PositionExpr{}
-				positionExpr.N = position
-				expr = positionExpr
-
-			case pkast.LiteralInteger:
-				if position, err := strconv.Atoi(literal.Value); err == nil {
-					positionExpr := &ast.PositionExpr{}
-					positionExpr.N = position
-					expr = positionExpr
-
-				}
-			}
-			if position, ok := expr.(*ast.PositionExpr); ok {
-				position.SetSpan(literal.Span())
-				position.SetText(literal.Text())
-			}
-		}
-		$$ = &syntaxByItem{expr: expr, desc: $2.(bool), span: yyVAL.span}
-		}
-	;
-
-SortDirectionOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-		// ASC by default
-	| ascKeyword
-		{
-		$$ = false
-		}
-	| descKeyword
-		{
-		$$ = true
-		}
-	;
-
-LimitClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| limitKeyword LimitOption
-		{
-
-		limit := &ast.Limit{}
-		limit.BaseLimit.Count = $2.(ast.ExprNode)
-
-		limit.SetSpan(yyVAL.span)
-		$$ = limit
-		}
-	;
-
-LimitOption:
-	LengthNum
-		{
-		$$ = numericLiteral(yylex, $1, yyS[yypt].span)
-		}
-	| parameterToken
-		{
-		$$ = yyGetParser(yylex).newParamMarkerExpr(yyS[yypt].span)
-		}
-	;
-
-SelectLimitOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| limitKeyword LimitOption
-		{
-
-		limit := &ast.Limit{}
-		limit.BaseLimit.Count = $2.(ast.ExprNode)
-
-		limit.SetSpan(yyVAL.span)
-		$$ = limit
-		}
-	| limitKeyword LimitOption ',' LimitOption
-		{
-
-		limit := &ast.Limit{}
-		limit.BaseLimit.Offset = $2.(ast.ExprNode)
-		limit.BaseLimit.Count = $4.(ast.ExprNode)
-
-		limit.SetSpan(yyVAL.span)
-		$$ = limit
-		}
-	| limitKeyword LimitOption offsetKeyword LimitOption
-		{
-
-		limit := &ast.Limit{}
-		limit.BaseLimit.Offset = $4.(ast.ExprNode)
-		limit.BaseLimit.Count = $2.(ast.ExprNode)
-
-		limit.SetSpan(yyVAL.span)
-		$$ = limit
-		}
-	;
-
-SelectStmtOptions:
-	TableOptimizerHintsOpt SelectOptionListOpt %prec emptyPrecedence
-		{
-		state := $2.(*selectOptionState)
-		if $1 != nil {
-			state.options.TableHints = $1.([]*ast.OptimizerHint)
-		}
-		$$ = state
-		}
-	;
-
-SelectOptionListOpt:
-	SelectOptionListNoCacheOpt %prec emptyPrecedence
-	| SelectOptionListNoCacheOpt sqlCacheKeyword SelectOptionListNoCacheOpt
-		{
-		state := mergeSelectOptionStates($1.(*selectOptionState), $3.(*selectOptionState))
-		state.options.SQLCache = true
-		$$ = state
-		}
-	| SelectOptionListNoCacheOpt sqlNoCacheKeyword SelectOptionListNoCacheOpt
-		{
-		state := mergeSelectOptionStates($1.(*selectOptionState), $3.(*selectOptionState))
-		state.options.SQLCache = false
-		$$ = state
-		}
-	;
-
-SelectOptionListNoCacheOpt:
-	/* EMPTY */
-		{
-		$$ = newSelectOptionState()
-		}
-	| SelectOptionListNoCacheOpt SelectOption
-		{
-		state := $1.(*selectOptionState)
-		applySelectOption(state, $2.(string))
-		$$ = state
-		}
-	;
-
-SelectOption:
-	allKeyword
-		{
-		$$ = "ALL"
-		}
-	| DistinctKeyword
-		{
-		$$ = "DISTINCT"
-		}
-	| lowPriorityKeyword
-		{
-		$$ = "LOW_PRIORITY"
-		}
-	| highPriorityKeyword
-		{
-		$$ = "HIGH_PRIORITY"
-		}
-	| delayedKeyword
-		{
-		$$ = "DELAYED"
-		}
-	| sqlSmallResultKeyword
-		{
-		$$ = "SQL_SMALL_RESULT"
-		}
-	| sqlBigResultKeyword
-		{
-		$$ = "SQL_BIG_RESULT"
-		}
-	| sqlBufferResultKeyword
-		{
-		$$ = "SQL_BUFFER_RESULT"
-		}
-	| sqlCalcFoundRowsKeyword
-		{
-		$$ = "SQL_CALC_FOUND_ROWS"
-		}
-	| straightJoinKeyword
-		{
-		$$ = "STRAIGHT_JOIN"
-		}
-	;
-
-TableOptimizerHintsOpt:
-		{
-		/* EMPTY */
-		$$ = nil
-		}
-	| hintBeginToken TableOptimizerHintList hintEndToken
-		{
-		$$ = $2
-		}
-	| hintBeginToken error hintEndToken
-		{
-		Errflag = 0
-		yyGetParser(yylex).lastErrorAsWarn()
-		$$ = nil
-		}
-	;
-
-TableOptimizerHintList:
-	TableOptimizerHint
-		{
-		$$ = []*ast.OptimizerHint{$1.(*ast.OptimizerHint)}
-		}
-	| TableOptimizerHintList TableOptimizerHint
-		{
-		$$ = append($1.([]*ast.OptimizerHint), $2.(*ast.OptimizerHint))
-		}
-	;
-
-TableOptimizerHint:
-	maxExecutionTimeKeyword '(' NUM ')'
-		{
-
-		hint := &ast.OptimizerHint{}
-		hint.Kind = ast.OptimizerHintMaxExecutionTime
-		hint.MaxExecutionTime = getUint64FromNUM($3)
-		$$ = hint
-
-		$$.(*ast.OptimizerHint).SetSpan(yyVAL.span)
-		}
-	;
-
-SelectStmtFieldList:
-	FieldList
-		{
-
-		fieldList := &ast.FieldList{}
-		fieldList.Items = $1
-
-		fieldList.SetSpan(yyVAL.span)
-		$$ = fieldList
-		}
-	;
-
-GroupByClauseOpt:
-		{
-		/* EMPTY */
-		$$ = nil
-		}
-	| GroupByClause
-	;
-
-// See https://dev.mysql.com/doc/refman/5.7/en/subqueries.html
-SubSelect:
-	'(' SelectStmt ')'
-		{
-
-		s := $2.(*ast.SelectStmt)
-		endOffset := yyGetParser(yylex).endOffset(&yyS[yypt])
-		yyGetParser(yylex).setLastSelectFieldText(s, endOffset)
-		src := yyGetParser(yylex).src
-		// See the implementation of yyParse function
-		s.SetText(src[yyS[yypt-1].offset:yyS[yypt].offset])
-		var query ast.QueryNode = s
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.SubqueryExpr{}
-		expr.Query = query
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.SubqueryExpr)(expr)
-		}
-	| '(' SetOprStmt ')'
-		{
-
-		s := $2.(*ast.SetOprStmt)
-		src := yyGetParser(yylex).src
-		// See the implementation of yyParse function
-		s.SetText(src[yyS[yypt-1].offset:yyS[yypt].offset])
-		var query ast.QueryNode = s
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.SubqueryExpr{}
-		expr.Query = query
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.SubqueryExpr)(expr)
-		}
-	| '(' WithSelectStmt ')'
-		{
-
-		s := $2.(ast.QueryNode)
-		s.SetText(yyGetParser(yylex).src[yyS[yypt-1].offset:yyS[yypt].offset])
-		var query ast.QueryNode = s
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.SubqueryExpr{}
-		expr.Query = query
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.SubqueryExpr)(expr)
-		}
-	| '(' SubSelect ')'
-		{
-		expr := $2.(*ast.SubqueryExpr)
-		expr.SetSpan(yyVAL.span)
-		$$ = expr
-		}
-	| '(' SubSelect ParenQueryTail ')'
-		{
-
-		var sourceQuery ast.QueryNode = $2.(*ast.SubqueryExpr).Query
-		var tail parenQueryTailShape = $3.(parenQueryTailShape)
-
-		queryTail := &ast.QueryTailStmt{}
-		queryTail.BaseQueryTailStmt.Query = sourceQuery
-		queryTail.BaseQueryTailStmt.Tail = tail.pagination()
-		queryTail.BaseQueryTailStmt.Parenthesized = true
-		queryTail.Into = tail.Into
-
-		if tail.Lock != nil {
-			queryTail.LockTp = tail.Lock.Type
-			queryTail.LockedTables = tail.Lock.Tables
-			queryTail.LockWaitPolicy = tail.Lock.WaitPolicy
-		}
-		queryTailStmt := (*ast.QueryTailStmt)(queryTail)
-
-		queryTailStmt.SetSpan(loc.Cover(yyS[yypt-2].span, yyS[yypt-1].span))
-		queryTailStmt.SetText(yyGetParser(yylex).src[yyS[yypt-2].offset:yyS[yypt].offset])
-		var wrappedQuery ast.QueryNode = queryTailStmt
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.SubqueryExpr{}
-		expr.Query = wrappedQuery
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.SubqueryExpr)(expr)
-		}
-	;
-
-// See https://dev.mysql.com/doc/refman/5.7/en/innodb-locking-reads.html
-SelectLockOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = nil
-		}
-	| SelectLockClause
-	;
-
-SelectLockClause:
-	forKeyword updateKeyword LockedTableListOpt SelectLockWaitOpt
-		{
-
-		lock := &ast.SelectLockInfo{}
-		lock.Type = ast.SelectLockForUpdate
-		lock.Tables = $3.([]*ast.TableName)
-		lock.WaitPolicy = $4.(ast.SelectLockWaitPolicy)
-		$$ = lock
-		}
-	| forKeyword shareKeyword LockedTableListOpt SelectLockWaitOpt
-		{
-
-		lock := &ast.SelectLockInfo{}
-		lock.Type = ast.SelectLockForShare
-		lock.Tables = $3.([]*ast.TableName)
-		lock.WaitPolicy = $4.(ast.SelectLockWaitPolicy)
-		$$ = lock
-		}
-	| lockKeyword inKeyword shareKeyword modeKeyword
-		{
-
-		lock := &ast.SelectLockInfo{}
-		lock.Type = ast.SelectLockInShareMode
-		$$ = lock
-		}
-	;
-
-LockedTableListOpt:
-		{
-		/* EMPTY */
-		$$ = ([]*ast.TableName)(nil)
-		}
-	| ofKeyword TableNameList
-		{
-		$$ = $2.([]*ast.TableName)
-		}
-	;
-
-SelectLockWaitOpt:
-		{
-		/* EMPTY */
-		$$ = ast.SelectLockWaitDefault
-		}
-	| nowaitKeyword
-		{
-		$$ = ast.SelectLockWaitNoWait
-		}
-	| skipKeyword lockedKeyword
-		{
-		$$ = ast.SelectLockWaitSkipLocked
-		}
-	;
-
-// See https://dev.mysql.com/doc/refman/8.0/en/union.html
-// See https://mariadb.com/kb/en/intersect/
-// See https://mariadb.com/kb/en/except/
-ValuesSetOprStmt:
-	ValuesSetOprList
-		{
-		parts := $1.(setOprParts)
-		setOprStmt := buildSetOpr(parts)
-		if setOprStmt == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "invalid VALUES set operation"))
-			return 1
-		}
-		if selectStmt, ok := parts[len(parts)-1].query.(*ast.SelectStmt); ok {
-			if err := moveSelectPagination(setOprStmt, selectStmt); err != nil {
-				yyAppendErr(yylex, err)
-				return 1
-			}
-		}
-		setOprStmt.SetSpan(yyVAL.span)
-		$$ = setOprStmt
-		}
-	;
-
-ValuesSetOprList:
-	ValuesStmt SetOpr ValuesSetOprOperand
-		{
-		first := $1.(*ast.ValuesStmt)
-		next := $3.(ast.QueryNode)
-		$$ = setOprParts{{query: first}, {query: next, operator: *$2.(*ast.SetOprType)}}
-		}
-	| SetOprClauseList SetOpr ValuesStmt
-		{
-		setOprList := $1.(setOprParts)
-		if selectStmt, isSelect := setOprList[len(setOprList)-1].query.(*ast.SelectStmt); isSelect {
-			endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-			yyGetParser(yylex).setLastSelectFieldText(selectStmt, endOffset)
-		}
-		valuesStmt := $3.(*ast.ValuesStmt)
-		$$ = append(setOprList, setOprPart{query: valuesStmt, operator: *$2.(*ast.SetOprType)})
-		}
-	| SetOprClauseList SetOpr ValuesSetOprGroup
-		{
-		setOprList := $1.(setOprParts)
-		if sel, isSelect := setOprList[len(setOprList)-1].query.(*ast.SelectStmt); isSelect {
-			endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-			yyGetParser(yylex).setLastSelectFieldText(sel, endOffset)
-		}
-		next := $3.(ast.QueryNode)
-		$$ = append(setOprList, setOprPart{query: next, operator: *$2.(*ast.SetOprType)})
-		}
-	| ValuesSetOprGroup SetOpr ValuesSetOprOperand
-		{
-		first := $1.(ast.QueryNode)
-		next := $3.(ast.QueryNode)
-		$$ = setOprParts{{query: first}, {query: next, operator: *$2.(*ast.SetOprType)}}
-		}
-	| ValuesSetOprList SetOpr ValuesSetOprOperand
-		{
-		setOprList := $1.(setOprParts)
-		if last, ok := setOprList[len(setOprList)-1].query.(*ast.SelectStmt); ok {
-			endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-			yyGetParser(yylex).setLastSelectFieldText(last, endOffset)
-		}
-		next := $3.(ast.QueryNode)
-		$$ = append(setOprList, setOprPart{query: next, operator: *$2.(*ast.SetOprType)})
-		}
-	;
-
-ValuesSetOprOperand:
-	SetOprClause
-		{
-		$$ = $1.(setOprParts)[0].query
-		}
-	| ValuesStmt
-		{
-		$$ = $1.(*ast.ValuesStmt)
-		}
-	| ValuesSetOprGroup
-		{
-		$$ = $1.(ast.QueryNode)
-		}
-	;
-
-ValuesSetOprGroup:
-	'(' ValuesSetOprStmt ')'
-		// Do not add ValuesSetOprStmt to SubSelect: that would make VALUES '('
-		// ambiguous with the VALUES(column) expression in general expression contexts.
-		{
-
-		stmt := &ast.QueryTailStmt{}
-		stmt.BaseQueryTailStmt.Query = $2.(ast.QueryNode)
-		stmt.BaseQueryTailStmt.Parenthesized = true
-
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-SetOprStmt:
-	SetOprStmtWithoutSeparateTail
-	| SetOprStmtWithSeparateTail
-	;
-
-SetOprStmtWithoutSeparateTail:
-	SetOprClauseList SetOpr SelectStmt
-		{
-		setOprList := $1.(setOprParts)
-		if setOprOperandsPaged(setOprList) {
-			yyAppendErr(yylex, yyErrorf(yylex, "ORDER BY or LIMIT cannot precede another set operation operand"))
-			return 1
-		}
-		if precedingSelectStmt, isSelect := setOprList[len(setOprList)-1].query.(*ast.SelectStmt); isSelect {
-			endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-			yyGetParser(yylex).setLastSelectFieldText(precedingSelectStmt, endOffset)
-		}
-		selectStmt := $3.(*ast.SelectStmt)
-		// The trailing ORDER BY / LIMIT of the last operand belongs to the
-		// whole set operation, so move them up.
-		pagination := &ast.SetOprStmt{}
-		if err := moveSelectPagination(pagination, selectStmt); err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		setOprList = append(setOprList, setOprPart{query: selectStmt, operator: *$2.(*ast.SetOprType)})
-		setOprStmt := buildSetOpr(setOprList)
-		if setOprStmt == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "invalid SELECT set operation"))
-			return 1
-		}
-		setOprStmt.Tail = pagination.Tail
-		setOprStmt.SetSpan(yyVAL.span)
-		$$ = setOprStmt
-		}
-	| SetOprClauseList SetOpr SubSelect
-		{
-		setOprList := $1.(setOprParts)
-		if setOprOperandsPaged(setOprList) {
-			yyAppendErr(yylex, yyErrorf(yylex, "ORDER BY or LIMIT cannot precede another set operation operand"))
-			return 1
-		}
-		if selectStmt, isSelect := setOprList[len(setOprList)-1].query.(*ast.SelectStmt); isSelect {
-			endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-			yyGetParser(yylex).setLastSelectFieldText(selectStmt, endOffset)
-		}
-		nextQuery := setOprQueryFromSubSelect($3.(*ast.SubqueryExpr))
-		setOprStmt := buildSetOpr(append(setOprList, setOprPart{query: nextQuery, operator: *$2.(*ast.SetOprType)}))
-		if setOprStmt == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "invalid SELECT set operation"))
-			return 1
-		}
-		setOprStmt.SetSpan(yyVAL.span)
-		$$ = setOprStmt
-		}
-	;
-
-SetOprStmtWithSeparateTail:
-	SetOprClauseList SetOpr SubSelect ParenQueryTail
-		{
-		setOprList := $1.(setOprParts)
-		if setOprOperandsPaged(setOprList) {
-			yyAppendErr(yylex, yyErrorf(yylex, "ORDER BY or LIMIT cannot precede another set operation operand"))
-			return 1
-		}
-		if selectStmt, isSelect := setOprList[len(setOprList)-1].query.(*ast.SelectStmt); isSelect {
-			endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-2])
-			yyGetParser(yylex).setLastSelectFieldText(selectStmt, endOffset)
-		}
-		nextQuery := setOprQueryFromSubSelect($3.(*ast.SubqueryExpr))
-		setOprStmt := buildSetOpr(append(setOprList, setOprPart{query: nextQuery, operator: *$2.(*ast.SetOprType)}))
-		if setOprStmt == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "invalid SELECT set operation"))
-			return 1
-		}
-		tail := $4.(parenQueryTailShape)
-		setOprStmt.Tail = tail.pagination()
-		setOprStmt.Into = tail.Into
-		if tail.Lock != nil {
-			setOprStmt.LockTp = tail.Lock.Type
-			setOprStmt.LockedTables = tail.Lock.Tables
-			setOprStmt.LockWaitPolicy = tail.Lock.WaitPolicy
-		}
-		setOprStmt.SetSpan(yyVAL.span)
-		$$ = setOprStmt
-		}
-	;
-
-SetOprClauseList:
-	SetOprClause
-	| SetOprClauseList SetOpr SetOprClause
-		{
-		leftParts := $1.(setOprParts)
-		rightParts := $3.(setOprParts)
-		if sel, isSelect := leftParts[len(leftParts)-1].query.(*ast.SelectStmt); isSelect {
-			endOffset := yyGetParser(yylex).endOffset(&yyS[yypt-1])
-			yyGetParser(yylex).setLastSelectFieldText(sel, endOffset)
-		}
-		rightParts[0].operator = *$2.(*ast.SetOprType)
-		$$ = append(leftParts, rightParts...)
-		}
-	;
-
-SetOprClause:
-	SelectStmt
-		{
-		$$ = setOprParts{{query: $1.(*ast.SelectStmt)}}
-		}
-	| SubSelect
-		{
-		$$ = setOprParts{{query: setOprQueryFromSubSelect($1.(*ast.SubqueryExpr))}}
-		}
-	;
-
-SetOpr:
-	unionKeyword SetOprQuantifierOpt
-		{
-		var tp ast.SetOprType
-		tp = ast.Union
-		if !$2.(bool) {
-			tp = ast.UnionAll
-		}
-		$$ = &tp
-		}
-	| exceptKeyword SetOprQuantifierOpt
-		{
-		var tp ast.SetOprType
-		tp = ast.Except
-		if !$2.(bool) {
-			tp = ast.ExceptAll
-		}
-		$$ = &tp
-		}
-	| intersectKeyword SetOprQuantifierOpt
-		{
-		var tp ast.SetOprType
-		tp = ast.Intersect
-		if !$2.(bool) {
-			tp = ast.IntersectAll
-		}
-		$$ = &tp
-		}
-	;
-
-SetOprQuantifierOpt:
-	SetQuantifierDefaultDistinctOpt
-	;
-
-// SetOprLimit is a non-empty LIMIT clause, used so that a set operation
-// operand followed by an optional LIMIT does not introduce a reduce/reduce
-// conflict against the operand-without-LIMIT production.
-SetOprLimit:
-	limitKeyword LimitOption
-		{
-
-		limit := &ast.Limit{}
-		limit.BaseLimit.Count = $2.(ast.ExprNode)
-
-		limit.SetSpan(yyVAL.span)
-		$$ = limit
-		}
-	| limitKeyword LimitOption ',' LimitOption
-		{
-
-		limit := &ast.Limit{}
-		limit.BaseLimit.Offset = $2.(ast.ExprNode)
-		limit.BaseLimit.Count = $4.(ast.ExprNode)
-
-		limit.SetSpan(yyVAL.span)
-		$$ = limit
-		}
-	| limitKeyword LimitOption offsetKeyword LimitOption
-		{
-
-		limit := &ast.Limit{}
-		limit.BaseLimit.Offset = $4.(ast.ExprNode)
-		limit.BaseLimit.Count = $2.(ast.ExprNode)
-
-		limit.SetSpan(yyVAL.span)
-		$$ = limit
-		}
-	;
-
 // Set Statement
 SetStmt:
-	setKeyword VariableAssignmentListOpt
+	setKeyword OptVariableAssignmentList
 		{
 
 		stmt := &ast.SetStmt{}
@@ -9504,7 +13425,7 @@ SetStmt:
 		$$.SetSpan(yyVAL.span)
 		}
 	/* https://dev.mysql.com/doc/refman/8.0/en/set-variable.html */
-	| setKeyword persistKeyword VariableAssignmentListOpt
+	| setKeyword persistKeyword OptVariableAssignmentList
 		{
 
 		vars := $3.([]*ast.VariableAssignment)
@@ -9522,7 +13443,7 @@ SetStmt:
 		$$.SetSpan(yyVAL.span)
 		}
 	/* https://dev.mysql.com/doc/refman/8.0/en/set-variable.html */
-	| setKeyword persistOnlyKeyword VariableAssignmentListOpt
+	| setKeyword persistOnlyKeyword OptVariableAssignmentList
 		{
 
 		vars := $3.([]*ast.VariableAssignment)
@@ -9558,7 +13479,7 @@ SetStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| setKeyword globalKeyword transactionKeyword TransactionChars
+	| setKeyword globalKeyword transactionKeyword TransactionCharacteristicList
 		{
 
 		vars := $4.([]*ast.VariableAssignment)
@@ -9574,7 +13495,7 @@ SetStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| setKeyword sessionKeyword transactionKeyword TransactionChars
+	| setKeyword sessionKeyword transactionKeyword TransactionCharacteristicList
 		{
 
 		vars := $4.([]*ast.VariableAssignment)
@@ -9590,7 +13511,7 @@ SetStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| setKeyword transactionKeyword TransactionChars
+	| setKeyword transactionKeyword TransactionCharacteristicList
 		{
 
 		assigns := $3.([]*ast.VariableAssignment)
@@ -9610,19 +13531,7 @@ SetStmt:
 
 SetStatementStmt:
 	setKeyword statementKeyword StatementAssignmentList forKeyword Statement
-		{
-
-		if $5 == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "SET STATEMENT requires a statement after FOR"))
-			return 1
-		}
-		stmt := &ast.SetStatementStmt{}
-		stmt.Variables = $3.([]*ast.VariableAssignment)
-		stmt.Stmt = $5
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
+		{ if !buildSetStatement(yylex, $5, $3, yyVAL.span, &$$) { return 1 } }
 	;
 
 StatementAssignment:
@@ -9735,8 +13644,8 @@ SetRoleOption:
 		}
 	;
 
-TransactionChars:
-	TransactionChar
+TransactionCharacteristicList:
+	TransactionCharacteristic
 		{
 		if $1 != nil {
 			$$ = $1
@@ -9744,7 +13653,7 @@ TransactionChars:
 			$$ = []*ast.VariableAssignment{}
 		}
 		}
-	| TransactionChars ',' TransactionChar
+	| TransactionCharacteristicList ',' TransactionCharacteristic
 		{
 		if $3 != nil {
 			varAssigns := $3.([]*ast.VariableAssignment)
@@ -9755,7 +13664,7 @@ TransactionChars:
 		}
 	;
 
-TransactionChar:
+TransactionCharacteristic:
 	isolationKeyword levelKeyword IsolationLevel
 		{
 
@@ -9870,32 +13779,7 @@ SetAssignmentEq:
 
 VariableAssignment:
 	Identifier SetAssignmentEq SetExpr
-		{
-
-		if isBareSetScopeKeyword($1) {
-			yyAppendErr(yylex, yyErrorf(yylex, "SET %s requires a variable name before '='", $1))
-			return 1
-		}
-		assignment := &ast.VariableAssignment{}
-		var l yyLexer = yylex
-		var name string = $1
-		var tokenSpan loc.Span = yyS[yypt-2].span
-		var kind ast.VariableTargetKind = ast.VariableTargetSystem
-		var prefix ast.VariablePrefix = ast.VariablePrefixNone
-
-		target := &ast.VariableTarget{}
-		target.Name = syntaxName(syntaxIdent(l, name, tokenSpan))
-		target.Kind = kind
-		target.Prefix = prefix
-
-		target.SetSpan(tokenSpan)
-		assignment.Target = (*ast.VariableTarget)(target)
-
-		assignment.Value = $3
-		$$ = assignment
-
-		$$.(*ast.VariableAssignment).SetSpan(yyVAL.span)
-		}
+		{ if !buildSystemVariableAssignment(yylex, $1, $3, yyS[yypt-2].span, yyVAL.span, &$$) { return 1 } }
 	| Identifier '.' Identifier SetAssignmentEq SetExpr
 		{
 
@@ -10015,7 +13899,7 @@ VariableAssignment:
 
 		$$.(*ast.VariableAssignment).SetSpan(yyVAL.span)
 		}
-	| singleAtIdentifierToken equalToken Expression
+	| singleAtIdentifierToken equalToken Expr
 		{
 
 		assignment := &ast.VariableAssignment{}
@@ -10025,7 +13909,7 @@ VariableAssignment:
 
 		$$.(*ast.VariableAssignment).SetSpan(yyVAL.span)
 		}
-	| singleAtIdentifierToken assignmentToken Expression
+	| singleAtIdentifierToken assignmentToken Expr
 		{
 
 		assignment := &ast.VariableAssignment{}
@@ -10040,7 +13924,7 @@ VariableAssignment:
 
 		assignment := &ast.VariableAssignment{}
 		assignment.Kind = ast.VariableAssignmentNames
-		assignment.Value = stringLiteral(yylex, charsetName($2.(lex.Ident)), yyS[yypt].span)
+		assignment.Value = stringLiteral(yylex, charsetName(syntaxIdentFromParts(yylex, $2, yyS[yypt].nameSpan)), yyS[yypt].span)
 		$$ = assignment
 
 		$$.(*ast.VariableAssignment).SetSpan(yyVAL.span)
@@ -10061,7 +13945,7 @@ VariableAssignment:
 
 		assignment := &ast.VariableAssignment{}
 		assignment.Kind = ast.VariableAssignmentNames
-		assignment.Value = stringLiteral(yylex, charsetName($2.(lex.Ident)), yyS[yypt-2].span)
+		assignment.Value = stringLiteral(yylex, charsetName(syntaxIdentFromParts(yylex, $2, yyS[yypt-2].nameSpan)), yyS[yypt-2].span)
 		$$ = assignment
 
 		$$.(*ast.VariableAssignment).SetSpan(yyVAL.span)
@@ -10071,7 +13955,7 @@ VariableAssignment:
 
 		assignment := &ast.VariableAssignment{}
 		assignment.Kind = ast.VariableAssignmentNames
-		assignment.Value = stringLiteral(yylex, charsetName($2.(lex.Ident)), yyS[yypt-2].span)
+		assignment.Value = stringLiteral(yylex, charsetName(syntaxIdentFromParts(yylex, $2, yyS[yypt-2].nameSpan)), yyS[yypt-2].span)
 		assignment.ExtendValue = stringLiteral(yylex, $4.(string), yyS[yypt].span)
 		$$ = assignment
 
@@ -10100,58 +13984,18 @@ VariableAssignment:
 		}
 	;
 
-CharsetName:
-	StringName
-		{
-		// Validate input charset name to keep the same behavior as parser of MySQL.
-		_, _, err := charset.GetCharsetInfo($1.(string))
-		if err != nil {
-			yyAppendErr(yylex, ErrUnknownCharacterSet.GenWithStackByArgs($1))
-			return 1
-		}
-		$$ = syntaxTypeIdent(yylex, $1.(string), yyS[yypt].span)
-		}
-	| binaryKeyword
-		{
-		$$ = syntaxTypeIdent(yylex, charset.CharsetBin, yyS[yypt].span)
-		}
-	;
-
 SetCharsetName:
 	StringName
-		{
-		// This legacy conversion pair is not a charset for DDL or SET NAMES.
-		if strings.EqualFold($1.(string), "cp1250_latin2") {
-			$$ = "cp1250_latin2"
-			break
-		}
-		name, _, err := charset.GetCharsetInfo($1.(string))
-		if err != nil {
-			yyAppendErr(yylex, ErrUnknownCharacterSet.GenWithStackByArgs($1))
-			return 1
-		}
-		$$ = name
-		}
+		{ if !parseSetCharsetName(yylex, $1, &$$) { return 1 } }
 	| binaryKeyword
 		{
 		$$ = charset.CharsetBin
 		}
 	;
 
-CollationName:
-	StringName
-		{
-		info, err := charset.GetCollationByName($1.(string))
-		if err != nil {
-			yyAppendErr(yylex, err)
-			return 1
-		}
-		$$ = info.Name
-		}
-	;
-
-VariableAssignmentListOpt:
+OptVariableAssignmentList:
 	/* EMPTY */
+
 		{
 		$$ = []*ast.VariableAssignment{}
 		}
@@ -10159,69 +14003,9 @@ VariableAssignmentListOpt:
 		{
 		$$ = []*ast.VariableAssignment{$1.(*ast.VariableAssignment)}
 		}
-	| VariableAssignmentListOpt ',' VariableAssignment
+	| OptVariableAssignmentList ',' VariableAssignment
 		{
 		$$ = append($1.([]*ast.VariableAssignment), $3.(*ast.VariableAssignment))
-		}
-	;
-
-Variable:
-	SystemVariable
-	| UserVariable
-	;
-
-SystemVariable:
-	doubleAtIdentifierToken
-		{
-
-		target := syntaxSystemVariableTarget(yylex, $1, yyS[yypt].span)
-		expr := &ast.VariableExpr{}
-		expr.Target = target
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-UserVariable:
-	singleAtIdentifierToken
-		{
-
-		expr := &ast.VariableExpr{}
-		expr.Target = syntaxAtVariableTarget(yylex, $1, yyS[yypt].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-Username:
-	StringName
-		{
-		$$ = &auth.UserIdentity{Username: $1.(string), Hostname: "%"}
-		}
-	| StringName '@' StringName
-		{
-		$$ = &auth.UserIdentity{Username: $1.(string), Hostname: $3.(string)}
-		}
-	| StringName singleAtIdentifierToken
-		{
-		$$ = &auth.UserIdentity{Username: $1.(string), Hostname: strings.TrimPrefix($2, "@")}
-		}
-	| currentUserKeyword EmptyParensOpt
-		{
-		$$ = &auth.UserIdentity{CurrentUser: true}
-		}
-	;
-
-UsernameList:
-	Username
-		{
-		$$ = []*auth.UserIdentity{$1.(*auth.UserIdentity)}
-		}
-	| UsernameList ',' Username
-		{
-		$$ = append($1.([]*auth.UserIdentity), $3.(*auth.UserIdentity))
 		}
 	;
 
@@ -10243,50 +14027,9 @@ AuthString:
 		}
 	;
 
-RoleNameString:
-	stringLiteralToken
-		{
-		$$ = $1
-		}
-	| identifierToken
-		{
-		if isReservedRoleName(yyGetParser(yylex).src, yyS[yypt].offset, $1) {
-			yyAppendErr(yylex, yyErrorf(yylex, "Reserved word '%s' must be quoted to be used as a role name", $1))
-			return 1
-		}
-		$$ = $1
-		}
-	;
-
-Rolename:
-	RoleNameString
-		{
-		$$ = &auth.RoleIdentity{Username: $1.(string), Hostname: "%"}
-		}
-	| StringName '@' StringName
-		{
-		$$ = &auth.RoleIdentity{Username: $1.(string), Hostname: $3.(string)}
-		}
-	| StringName singleAtIdentifierToken
-		{
-		$$ = &auth.RoleIdentity{Username: $1.(string), Hostname: strings.TrimPrefix($2, "@")}
-		}
-	;
-
-RolenameList:
-	Rolename
-		{
-		$$ = []*auth.RoleIdentity{$1.(*auth.RoleIdentity)}
-		}
-	| RolenameList ',' Rolename
-		{
-		$$ = append($1.([]*auth.RoleIdentity), $3.(*auth.RoleIdentity))
-		}
-	;
-
 // Show Statement
 ShowStmt:
-	showKeyword ShowTargetFilterable ShowLikeOrWhereOpt
+	showKeyword ShowTargetFilterable OptShowLikeOrWhere
 		{
 		stmt := $2.(*ast.ShowStmt)
 		if $3 != nil {
@@ -10309,7 +14052,7 @@ ShowStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| showKeyword createKeyword databaseKeyword IfNotExistsOpt DBName
+	| showKeyword createKeyword databaseKeyword OptIfNotExists DBName
 		{
 
 		stmt := &ast.ShowStmt{}
@@ -10389,7 +14132,7 @@ ShowStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| showKeyword grantsKeyword forKeyword Username UsingRolesOpt
+	| showKeyword grantsKeyword forKeyword Username OptUsingRoles
 		{
 
 		if $5 != nil {
@@ -10454,7 +14197,7 @@ ShowStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| showKeyword FullOpt processlistKeyword
+	| showKeyword OptFull processlistKeyword
 		{
 
 		stmt := &ast.ShowStmt{}
@@ -10473,7 +14216,7 @@ ShowStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| showKeyword profileKeyword ShowProfileTypesOpt ShowProfileArgsOpt SelectLimitOpt
+	| showKeyword profileKeyword OptShowProfileTypeList OptShowProfileArgs OptQueryLimitClause
 		{
 
 		stmt := &ast.ShowStmt{}
@@ -10500,7 +14243,7 @@ ShowStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| showKeyword warningsKeyword SelectLimitOpt
+	| showKeyword warningsKeyword OptQueryLimitClause
 		{
 
 		stmt := &ast.ShowStmt{}
@@ -10512,7 +14255,7 @@ ShowStmt:
 		stmt.SetSpan(yyVAL.span)
 		$$ = stmt
 		}
-	| showKeyword errorsKeyword SelectLimitOpt
+	| showKeyword errorsKeyword OptQueryLimitClause
 		{
 
 		stmt := &ast.ShowStmt{}
@@ -10526,23 +14269,24 @@ ShowStmt:
 		}
 	;
 
-ShowProfileTypesOpt:
+OptShowProfileTypeList:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
-	| ShowProfileTypes
+	| ShowProfileTypeList
 		{
 		$$ = $1
 		}
 	;
 
-ShowProfileTypes:
+ShowProfileTypeList:
 	ShowProfileType
 		{
 		$$ = []int{$1.(int)}
 		}
-	| ShowProfileTypes ',' ShowProfileType
+	| ShowProfileTypeList ',' ShowProfileType
 		{
 		l := $1.([]int)
 		l = append(l, $3.(int))
@@ -10589,8 +14333,9 @@ ShowProfileType:
 		}
 	;
 
-ShowProfileArgsOpt:
+OptShowProfileArgs:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -10601,8 +14346,9 @@ ShowProfileArgsOpt:
 		}
 	;
 
-UsingRolesOpt:
+OptUsingRoles:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -10659,29 +14405,29 @@ ShowTargetFilterable:
 		stmt.Tp = ast.ShowProcedureStatus
 		$$ = stmt
 		}
-	| FullOpt tablesKeyword ShowDatabaseNameOpt
+	| OptFull tablesKeyword OptShowDatabaseName
 		{
 
 		stmt := &ast.ShowStmt{}
 		stmt.Tp = ast.ShowTables
-		stmt.Database = $3.(lex.Ident)
+		stmt.Database = syntaxIdentFromParts(yylex, $3, yyS[yypt].nameSpan)
 		stmt.Full = $1.(bool)
 		$$ = stmt
 		}
-	| openKeyword tablesKeyword ShowDatabaseNameOpt
+	| openKeyword tablesKeyword OptShowDatabaseName
 		{
 
 		stmt := &ast.ShowStmt{}
 		stmt.Tp = ast.ShowOpenTables
-		stmt.Database = $3.(lex.Ident)
+		stmt.Database = syntaxIdentFromParts(yylex, $3, yyS[yypt].nameSpan)
 		$$ = stmt
 		}
-	| tableKeyword statusKeyword ShowDatabaseNameOpt
+	| tableKeyword statusKeyword OptShowDatabaseName
 		{
 
 		stmt := &ast.ShowStmt{}
 		stmt.Tp = ast.ShowTableStatus
-		stmt.Database = $3.(lex.Ident)
+		stmt.Database = syntaxIdentFromParts(yylex, $3, yyS[yypt].nameSpan)
 		$$ = stmt
 		}
 	| ShowIndexKeyword FromOrIn TableName
@@ -10710,28 +14456,28 @@ ShowTargetFilterable:
 
 		$$ = stmt
 		}
-	| FullOpt columnsKeyword ShowTableTarget ShowDatabaseNameOpt
+	| OptFull columnsKeyword ShowTableTarget OptShowDatabaseName
 		{
 
 		stmt := &ast.ShowStmt{}
 		stmt.Tp = ast.ShowColumns
 		stmt.Table = $3.(*ast.TableName)
-		stmt.Database = $4.(lex.Ident)
+		stmt.Database = syntaxIdentFromParts(yylex, $4, yyS[yypt].nameSpan)
 		stmt.Full = $1.(bool)
 		$$ = stmt
 		}
-	| FullOpt fieldsKeyword ShowTableTarget ShowDatabaseNameOpt
+	| OptFull fieldsKeyword ShowTableTarget OptShowDatabaseName
 		{
 
 		// SHOW FIELDS is a synonym for SHOW COLUMNS.
 		stmt := &ast.ShowStmt{}
 		stmt.Tp = ast.ShowColumns
 		stmt.Table = $3.(*ast.TableName)
-		stmt.Database = $4.(lex.Ident)
+		stmt.Database = syntaxIdentFromParts(yylex, $4, yyS[yypt].nameSpan)
 		stmt.Full = $1.(bool)
 		$$ = stmt
 		}
-	| ShowScopeOpt variablesKeyword
+	| OptShowScope variablesKeyword
 		{
 
 		stmt := &ast.ShowStmt{}
@@ -10739,7 +14485,7 @@ ShowTargetFilterable:
 		stmt.GlobalScope = $1.(bool)
 		$$ = stmt
 		}
-	| ShowScopeOpt statusKeyword
+	| OptShowScope statusKeyword
 		{
 
 		stmt := &ast.ShowStmt{}
@@ -10747,12 +14493,12 @@ ShowTargetFilterable:
 		stmt.GlobalScope = $1.(bool)
 		$$ = stmt
 		}
-	| triggersKeyword ShowDatabaseNameOpt
+	| triggersKeyword OptShowDatabaseName
 		{
 
 		stmt := &ast.ShowStmt{}
 		stmt.Tp = ast.ShowTriggers
-		stmt.Database = $2.(lex.Ident)
+		stmt.Database = syntaxIdentFromParts(yylex, $2, yyS[yypt].nameSpan)
 		$$ = stmt
 		}
 	| functionKeyword statusKeyword
@@ -10766,12 +14512,12 @@ ShowTargetFilterable:
 		stmt.Tp = ast.ShowProcedureStatus
 		$$ = stmt
 		}
-	| eventsKeyword ShowDatabaseNameOpt
+	| eventsKeyword OptShowDatabaseName
 		{
 
 		stmt := &ast.ShowStmt{}
 		stmt.Tp = ast.ShowEvents
-		stmt.Database = $2.(lex.Ident)
+		stmt.Database = syntaxIdentFromParts(yylex, $2, yyS[yypt].nameSpan)
 		$$ = stmt
 		}
 	| pluginsKeyword
@@ -10783,8 +14529,9 @@ ShowTargetFilterable:
 		}
 	;
 
-ShowLikeOrWhereOpt:
+OptShowLikeOrWhere:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
@@ -10798,14 +14545,15 @@ ShowLikeOrWhereOpt:
 
 		$$.(*ast.PatternLikeExpr).SetSpan(yyVAL.span)
 		}
-	| whereKeyword Expression
+	| whereKeyword Expr
 		{
 		$$ = $2
 		}
 	;
 
-ShowScopeOpt:
+OptShowScope:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -10820,3674 +14568,6 @@ ShowScopeOpt:
 	| localKeyword
 		{
 		$$ = false
-		}
-	;
-
-// Expressions
-Expression:
-	singleAtIdentifierToken assignmentToken Expression
-		{
-
-		expr := &ast.VariableExpr{}
-		expr.Target = syntaxAtVariableTarget(yylex, $1, yyS[yypt-2].span)
-		expr.Value = $3
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| Expression LogOr Expression %prec concatenationToken
-		{
-
-		var op opcode.Op = opcode.LogicOr
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| Expression xorKeyword Expression
-		{
-
-		var op opcode.Op = opcode.LogicXor
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| Expression LogAnd Expression %prec logicalAndToken
-		{
-
-		var op opcode.Op = opcode.LogicAnd
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| notKeyword Expression
-		{
-
-		existsSubqueryExpr, ok := $2.(*ast.ExistsSubqueryExpr)
-		if ok {
-			existsSubqueryExpr.Not = true
-			$$ = $2
-		} else {
-			expr := &ast.UnaryOperationExpr{}
-			expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Not)
-			expr.BaseUnaryExpr.Expr = $2
-			$$ = expr
-
-		}
-		$$.SetSpan(yyVAL.span)
-		}
-	| BoolPri IsOrNotOp trueKeyword %prec isKeyword
-		{
-
-		var operand ast.ExprNode = $1
-		var not bool = !$2.(bool)
-		var truth int64 = 1
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.IsTruthExpr{}
-		expr.Expr = operand
-		expr.Not = not
-		expr.True = truth
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.IsTruthExpr)(expr)
-		}
-	| BoolPri IsOrNotOp falseKeyword %prec isKeyword
-		{
-
-		var operand ast.ExprNode = $1
-		var not bool = !$2.(bool)
-		var truth int64 = 0
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.IsTruthExpr{}
-		expr.Expr = operand
-		expr.Not = not
-		expr.True = truth
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.IsTruthExpr)(expr)
-		}
-	| BoolPri IsOrNotOp unknownKeyword %prec isKeyword
-		{
-
-		/* https://dev.mysql.com/doc/refman/5.7/en/comparison-operators.html#operator_is */
-		var operand ast.ExprNode = $1
-		var not bool = !$2.(bool)
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.IsNullExpr{}
-		expr.Expr = operand
-		expr.Not = not
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.IsNullExpr)(expr)
-		}
-	/* https://mariadb.com/docs/server/reference/sql-structure/operators/comparison-operators/is-json */
-	| BoolPri IsOrNotOp jsonKeyword IsJSONTypeOpt IsJSONUniqueKeysOpt %prec isKeyword
-		{
-
-		expr := &ast.IsJSONExpr{}
-		expr.Expr = $1
-		expr.Not = !$2.(bool)
-		expr.Type = $4
-		expr.UniqueKeys = $5
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| BoolPri %prec emptyPrecedence
-	;
-
-/* MariaDB 12.3: https://mariadb.com/docs/server/reference/sql-structure/operators/comparison-operators/is-json */
-IsJSONTypeOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = ""
-		}
-	| valueKeyword
-		{
-		$$ = "VALUE"
-		}
-	| arrayKeyword
-		{
-		$$ = "ARRAY"
-		}
-	| objectKeyword
-		{
-		$$ = "OBJECT"
-		}
-	| scalarKeyword
-		{
-		$$ = "SCALAR"
-		}
-	;
-
-/* MariaDB 12.3: https://mariadb.com/docs/server/reference/sql-structure/operators/comparison-operators/is-json */
-IsJSONUniqueKeysOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = ""
-		}
-	| withKeyword uniqueKeyword
-		{
-		$$ = "WITH UNIQUE KEYS"
-		}
-	| withKeyword uniqueKeyword keysKeyword
-		{
-		$$ = "WITH UNIQUE KEYS"
-		}
-	| withoutKeyword uniqueKeyword
-		{
-		$$ = "WITHOUT UNIQUE KEYS"
-		}
-	| withoutKeyword uniqueKeyword keysKeyword
-		{
-		$$ = "WITHOUT UNIQUE KEYS"
-		}
-	;
-
-MaxValueOrExpression:
-	/* EMPTY */ maxvalueKeyword
-		{
-		$$ = &ast.MaxValueExpr{}
-		$$.SetSpan(yyVAL.span)
-		}
-	| Expression
-		{
-		$$ = $1
-		}
-	;
-
-LogOr:
-	logicalOrToken
-	| orKeyword
-	;
-
-LogAnd:
-	logicalAndToken
-	| andKeyword
-	;
-
-WhenClauseList:
-	WhenClause
-		{
-		$$ = []*ast.WhenClause{$1.(*ast.WhenClause)}
-		}
-	| WhenClauseList WhenClause
-		{
-		$$ = append($1.([]*ast.WhenClause), $2.(*ast.WhenClause))
-		}
-	;
-
-WhenClause:
-	whenKeyword Expression thenKeyword Expression
-		{
-
-		whenClause := &ast.WhenClause{}
-		whenClause.Expr = $2
-		whenClause.Result = $4
-		$$ = whenClause
-
-		$$.(*ast.WhenClause).SetSpan(yyVAL.span)
-		}
-	;
-
-ElseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| elseKeyword Expression
-		{
-		$$ = $2
-		}
-	;
-
-CastType:
-	binaryKeyword FieldLenOpt
-		{
-		typeName := ast.NewTypeName("BINARY")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| charKeyword FieldLenOpt CharacterTypeModifiersOpt
-		{
-		typeName := ast.NewTypeName("CHAR")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		typeName.Charset = $3.(*ast.OptBinary).Charset
-		typeName.Binary = $3.(*ast.OptBinary).IsBinary
-		$$ = typeName
-		}
-	| varcharKeyword FieldLen CharacterTypeModifiersOpt
-		{
-		typeName := ast.NewTypeName("VARCHAR")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		typeName.Charset = $3.(*ast.OptBinary).Charset
-		typeName.Binary = $3.(*ast.OptBinary).IsBinary
-		$$ = typeName
-		}
-	| dateKeyword
-		{
-		$$ = ast.NewTypeName("DATE")
-		}
-	| CastDatetimeType
-	| decimalKeyword NumericPrecisionOpt
-		{
-		typeName := ast.NewTypeName("DECIMAL")
-		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
-		$$ = typeName
-		}
-	| FloatingPointType NumericPrecisionOpt
-		{
-		typeName := newSyntaxType($1.(byte))
-		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
-		$$ = typeName
-		}
-	| timeKeyword CastPrecisionOpt
-		{
-		$$ = temporalCastType(mysql.TypeDuration, $2.(*pkast.BaseLiteralExpr))
-		}
-	| intervalKeyword daySecondKeyword CastPrecisionOpt
-		{
-		typeName := ast.NewTypeName("INTERVAL DAY_SECOND")
-		typeName.Modifiers = typeModifiers($3.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| intKeyword
-		{
-		$$ = ast.NewTypeName("INT")
-		}
-	| integerKeyword
-		{
-		$$ = ast.NewTypeName("INTEGER")
-		}
-	| signedKeyword IntegerKeywordOpt
-		{
-		$$ = ast.NewTypeName("SIGNED")
-		}
-	| unsignedKeyword IntegerKeywordOpt
-		{
-		$$ = ast.NewTypeName("UNSIGNED")
-		}
-	| jsonKeyword
-		{
-		$$ = ast.NewTypeName("JSON")
-		}
-	| yearKeyword
-		{
-		$$ = ast.NewTypeName("YEAR")
-		}
-	;
-
-CastDatetimeType:
-	datetimeKeyword CastPrecisionOpt
-		{
-		$$ = temporalCastType(mysql.TypeDatetime, $2.(*pkast.BaseLiteralExpr))
-		}
-	;
-
-CastPrecisionOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = (*pkast.BaseLiteralExpr)(nil)
-		}
-	| '(' LengthNum ')'
-		{
-		$$ = typeLiteral(yylex, pkast.LiteralInteger, fmt.Sprintf("%d", $2.(uint64)), yyS[yypt-1].span)
-		}
-	;
-
-CastTimeZone:
-	atKeyword localKeyword
-		{
-
-		castTimeZone := &ast.CastTimeZone{}
-		castTimeZone.Local = true
-		$$ = castTimeZone
-		}
-	| atKeyword timeKeyword zoneKeyword stringLiteralToken
-		{
-
-		castTimeZone := &ast.CastTimeZone{}
-		castTimeZone.Expr = stringLiteral(yylex, $4, yyS[yypt].span)
-		$$ = castTimeZone
-		}
-	| atKeyword timeKeyword zoneKeyword intervalKeyword stringLiteralToken
-		{
-
-		castTimeZone := &ast.CastTimeZone{}
-		castTimeZone.Expr = stringLiteral(yylex, $5, yyS[yypt].span)
-		castTimeZone.Interval = true
-		$$ = castTimeZone
-		}
-	;
-
-PriorityOpt:
-	/* EMPTY */
-		{
-		$$ = mysql.NoPriority
-		}
-	| lowPriorityKeyword
-		{
-		$$ = mysql.LowPriority
-		}
-	| highPriorityKeyword
-		{
-		$$ = mysql.HighPriority
-		}
-	| delayedKeyword
-		{
-		$$ = mysql.DelayedPriority
-		}
-	;
-
-WindowClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| windowKeyword WindowDefinitionList
-		{
-		$$ = $2.([]pkast.WindowSpecNode)
-		}
-	;
-
-WindowDefinitionList:
-	WindowDefinition
-		{
-		$$ = []pkast.WindowSpecNode{$1.(*ast.WindowSpec)}
-		}
-	| WindowDefinitionList ',' WindowDefinition
-		{
-		$$ = append($1.([]pkast.WindowSpecNode), $3.(*ast.WindowSpec))
-		}
-	;
-
-WindowDefinition:
-	WindowName asKeyword WindowSpec
-		{
-		var spec = $3.(ast.WindowSpec)
-		spec.Name = syntaxIdent(yylex, $1, yyS[yypt-2].span)
-		spec.SetSpan(yyVAL.span)
-		$$ = &spec
-		}
-	;
-
-WindowName:
-	Identifier
-		{
-		$$ = $1
-		}
-	;
-
-WindowSpec:
-	'(' WindowSpecDetails ')'
-		{
-		windowSpec := $2.(ast.WindowSpec)
-		windowSpec.SetSpan(yyVAL.span)
-		$$ = windowSpec
-		}
-	;
-
-WindowSpecDetails:
-	ExistingWindowNameOpt WindowPartitionClauseOpt WindowOrderByClauseOpt WindowFrameClauseOpt
-		{
-
-		windowSpec := ast.WindowSpec{}
-		windowSpec.Name = lex.Ident{Span: loc.InvalidSpan()}
-		windowSpec.Ref = syntaxIdent(yylex, $1, yyS[yypt-3].span)
-
-		windowSpec.SetSpan(yyVAL.span)
-		if $2 != nil {
-			windowSpec.PartitionBy = $2.(*ast.PartitionByClause)
-		}
-		if $3 != nil {
-			windowSpec.OrderBy = $3.(*ast.OrderByClause)
-		}
-		if $4 != nil {
-			windowSpec.Frame = $4.(*ast.FrameClause)
-		}
-		$$ = windowSpec
-		}
-	;
-
-ExistingWindowNameOpt:
-	/* EMPTY */
-		{
-		$$ = ""
-		}
-	| WindowName
-		{
-		$$ = $1
-		}
-	;
-
-WindowPartitionClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| partitionKeyword byKeyword ByList
-		{
-		$$ = syntaxPartitionBy($3.([]*syntaxByItem), yyVAL.span)
-		}
-	;
-
-WindowOrderByClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| orderKeyword byKeyword ByList
-		{
-		$$ = syntaxOrderBy($3.([]*syntaxByItem), yyVAL.span)
-		}
-	;
-
-WindowFrameClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| WindowFrameUnits WindowFrameExtent WindowFrameExclusionOpt
-		{
-		frame, _ := $3.(*ast.FrameClause)
-		if frame == nil {
-			frame = &ast.FrameClause{}
-		}
-		frame.Type, frame.Extent = $1.(ast.FrameType), $2.(ast.FrameExtent)
-		frame.TypeOffset = yyS[yypt-2].offset
-		frame.SetSpan(yyVAL.span)
-		$$ = frame
-		}
-	;
-
-WindowFrameExtent:
-	WindowFrameStart
-		{
-
-		extent := ast.FrameExtent{}
-		extent.Start = $1.(*ast.FrameBound)
-		end := &ast.FrameBound{}
-		end.BaseWindowFrameBound.Type = ast.CurrentRow
-		extent.End = end
-
-		$$ = extent
-		}
-	| WindowFrameBetween
-		{
-		$$ = $1.(ast.FrameExtent)
-		}
-	;
-
-WindowFrameStart:
-	unboundedKeyword precedingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Preceding
-		bound.BaseWindowFrameBound.Unbounded = true
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| NumLiteral precedingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Preceding
-		bound.BaseWindowFrameBound.Expr = $1.(ast.ExprNode)
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| StringLiteral precedingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Preceding
-		bound.BaseWindowFrameBound.Expr = finalizeStringLiteral(yylex, $1.(*stringLiteralParts))
-		bound.ExprOffset = yyS[yypt-1].offset
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| parameterToken precedingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Preceding
-		bound.BaseWindowFrameBound.Expr = yyGetParser(yylex).newParamMarkerExpr(yyS[yypt-1].span)
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| intervalKeyword Expression TimeUnit precedingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Preceding
-		bound.BaseWindowFrameBound.Expr = $2
-		bound.BaseWindowFrameBound.Unit = syntaxIdent(yylex, $3, yyS[yypt-1].span)
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| currentKeyword rowKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.CurrentRow
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	;
-
-WindowFrameBetween:
-	betweenKeyword WindowFrameBound andKeyword WindowFrameBound
-		{
-
-		extent := ast.FrameExtent{}
-		extent.Start = $2.(*ast.FrameBound)
-		extent.End = $4.(*ast.FrameBound)
-
-		extent.Start.SetSpan(yyS[yypt-2].span)
-		extent.End.SetSpan(yyS[yypt].span)
-		$$ = extent
-		}
-	;
-
-WindowFrameBound:
-	WindowFrameStart
-		{
-		bound := $1.(*ast.FrameBound)
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| unboundedKeyword followingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Following
-		bound.BaseWindowFrameBound.Unbounded = true
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| NumLiteral followingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Following
-		bound.BaseWindowFrameBound.Expr = $1.(ast.ExprNode)
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| StringLiteral followingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Following
-		bound.BaseWindowFrameBound.Expr = finalizeStringLiteral(yylex, $1.(*stringLiteralParts))
-		bound.ExprOffset = yyS[yypt-1].offset
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| parameterToken followingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Following
-		bound.BaseWindowFrameBound.Expr = yyGetParser(yylex).newParamMarkerExpr(yyS[yypt-1].span)
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	| intervalKeyword Expression TimeUnit followingKeyword
-		{
-
-		bound := &ast.FrameBound{}
-		bound.BaseWindowFrameBound.Type = ast.Following
-		bound.BaseWindowFrameBound.Expr = $2
-		bound.BaseWindowFrameBound.Unit = syntaxIdent(yylex, $3, yyS[yypt-1].span)
-
-		bound.SetSpan(yyVAL.span)
-		$$ = bound
-		}
-	;
-
-OverClauseOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| OverClause
-		{
-		spec := $1.(ast.WindowSpec)
-		$$ = &spec
-		}
-	;
-
-OverClause:
-	overKeyword WindowNameOrSpec
-		{
-		windowSpec := $2.(ast.WindowSpec)
-		windowSpec.SetSpan(yyVAL.span)
-		$$ = windowSpec
-		}
-	;
-
-WindowNameOrSpec:
-	WindowName
-		{
-
-		windowSpec := ast.WindowSpec{}
-		windowSpec.Name = syntaxIdent(yylex, $1, yyS[yypt].span)
-		windowSpec.Ref = lex.Ident{Span: loc.InvalidSpan()}
-		windowSpec.OnlyAlias = true
-
-		windowSpec.SetSpan(yyVAL.span)
-		$$ = windowSpec
-		}
-	| WindowSpec
-		{
-		$$ = $1.(ast.WindowSpec)
-		}
-	;
-
-WindowFuncCall:
-	rowNumberKeyword '(' ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.Spec = $4.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| rankKeyword '(' ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.Spec = $4.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| denseRankKeyword '(' ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.Spec = $4.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| cumeDistKeyword '(' ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.Spec = $4.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| percentRankKeyword '(' ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.Spec = $4.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| ntileKeyword '(' Expression ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-		expr.Spec = $5.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| leadKeyword '(' Expression LeadLagOffsetAndDefaultOpt ')' NullTreatmentOpt OverClause
-		{
-
-		args := []ast.ExprNode{$3}
-		if $4 != nil {
-			args = append(args, $4.([]ast.ExprNode)...)
-		}
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-6].span)
-		expr.BaseCallExpr.Args = args
-		expr.IgnoreNull = $6.(bool)
-		expr.Spec = $7.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| lagKeyword '(' Expression LeadLagOffsetAndDefaultOpt ')' NullTreatmentOpt OverClause
-		{
-
-		args := []ast.ExprNode{$3}
-		if $4 != nil {
-			args = append(args, $4.([]ast.ExprNode)...)
-		}
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-6].span)
-		expr.BaseCallExpr.Args = args
-		expr.IgnoreNull = $6.(bool)
-		expr.Spec = $7.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| firstValueKeyword '(' Expression ')' NullTreatmentOpt OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-		expr.IgnoreNull = $5.(bool)
-		expr.Spec = $6.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| lastValueKeyword '(' Expression ')' LastValueSuffixOpt
-		{
-
-		if window, ok := $5.(*lastValueWindow); ok {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			expr.IgnoreNull = window.ignoreNull
-			expr.Spec = window.spec
-			$$ = expr
-
-		} else {
-			// MariaDB scalar LAST_VALUE without OVER: evaluates all arguments and returns the last.
-			expr := &ast.FuncCallExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| lastValueKeyword '(' Expression ',' ExpressionList ')'
-		{
-
-		// MariaDB scalar LAST_VALUE without OVER: evaluates all arguments and returns the last.
-		args := append([]ast.ExprNode{$3}, $5...)
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = args
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| nthValueKeyword '(' Expression ',' Expression ')' FromFirstLastOpt NullTreatmentOpt OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-8].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
-		expr.FromLast = $7.(bool)
-		expr.IgnoreNull = $8.(bool)
-		expr.Spec = $9.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	;
-
-LeadLagOffsetAndDefaultOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| ',' Expression LeadLagDefaultOpt
-		{
-		args := []ast.ExprNode{$2}
-		if $3 != nil {
-			args = append(args, $3.(ast.ExprNode))
-		}
-		$$ = args
-		}
-	;
-
-LeadLagDefaultOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| ',' Expression
-		{
-		$$ = $2
-		}
-	;
-
-NullTreatmentOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| respectNullsToken
-		{
-		$$ = false
-		}
-	| ignoreNullsToken
-		{
-		$$ = true
-		}
-	;
-
-/* LAST_VALUE is a window function in MySQL and MariaDB and a scalar information
-   function in MariaDB. The suffix keeps both spellings in one production so the
-   parser stays free of shift/reduce conflicts. */
-LastValueSuffixOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| OverClause
-		{
-		$$ = &lastValueWindow{spec: $1.(ast.WindowSpec)}
-		}
-	| respectNullsToken OverClause
-		{
-		$$ = &lastValueWindow{spec: $2.(ast.WindowSpec)}
-		}
-	| ignoreNullsToken OverClause
-		{
-		$$ = &lastValueWindow{spec: $2.(ast.WindowSpec), ignoreNull: true}
-		}
-	;
-
-FromFirstLastOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| fromKeyword firstKeyword
-		{
-		$$ = false
-		}
-	| fromKeyword lastKeyword
-		{
-		$$ = true
-		}
-	;
-
-WindowFrameExclusionOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| excludeKeyword currentKeyword rowKeyword
-		{
-
-		frame := &ast.FrameClause{}
-		frame.BaseWindowFrameClause.Exclusion = pkast.WindowFrameExcludeCurrentRow
-		frame.ExclusionOffset = yyS[yypt-2].offset
-		$$ = frame
-		}
-	| excludeKeyword groupKeyword
-		{
-
-		frame := &ast.FrameClause{}
-		frame.BaseWindowFrameClause.Exclusion = pkast.WindowFrameExcludeGroup
-		frame.ExclusionOffset = yyS[yypt-1].offset
-		$$ = frame
-		}
-	| excludeKeyword tiesKeyword
-		{
-
-		frame := &ast.FrameClause{}
-		frame.BaseWindowFrameClause.Exclusion = pkast.WindowFrameExcludeTies
-		frame.ExclusionOffset = yyS[yypt-1].offset
-		$$ = frame
-		}
-	| excludeKeyword noKeyword othersKeyword
-		{
-
-		frame := &ast.FrameClause{}
-		frame.BaseWindowFrameClause.Exclusion = pkast.WindowFrameExcludeNoOthers
-		frame.ExclusionOffset = yyS[yypt-2].offset
-		$$ = frame
-		}
-	;
-
-WindowFrameUnits:
-	rowsKeyword
-		{
-		$$ = ast.FrameType(ast.Rows)
-		}
-	| rangeKeyword
-		{
-		$$ = ast.FrameType(ast.Ranges)
-		}
-	| groupsKeyword
-		{
-		$$ = ast.FrameType(ast.Groups)
-		}
-	;
-
-ColumnRef:
-	Identifier
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.ColumnRef{}
-		expr.BaseColumnRef.Name = name
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.ColumnRef)(expr)
-		}
-	| windowKeyword
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.ColumnRef{}
-		expr.BaseColumnRef.Name = name
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.ColumnRef)(expr)
-		}
-	| rankKeyword %prec emptyPrecedence
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.ColumnRef{}
-		expr.BaseColumnRef.Name = name
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.ColumnRef)(expr)
-		}
-	| Identifier '.' Identifier
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span))
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.ColumnRef{}
-		expr.BaseColumnRef.Name = name
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.ColumnRef)(expr)
-		}
-	| '.' Identifier '.' Identifier
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $2, yyS[yypt-2].span), syntaxIdent(yylex, $4, yyS[yypt].span))
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.ColumnRef{}
-		expr.BaseColumnRef.Name = name
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.ColumnRef)(expr)
-		}
-	| Identifier '.' Identifier '.' Identifier
-		{
-
-		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-4].span), syntaxIdent(yylex, $3, yyS[yypt-2].span), syntaxIdent(yylex, $5, yyS[yypt].span))
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.ColumnRef{}
-		expr.BaseColumnRef.Name = name
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.ColumnRef)(expr)
-		}
-	;
-
-SimpleExpr:
-	ColumnRef
-	| FunctionCallKeyword
-	| FunctionCallNonKeyword
-	| FunctionCallGeneric
-	| intervalKeyword Expression TimeUnit '+' Expression %prec intervalKeyword
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, "DATE_ADD", loc.InvalidSpan())
-		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $2}
-		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-3].span)
-		expr.IntervalFirst = true
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| cubeKeyword '(' ExpressionListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| rollupKeyword '(' ExpressionListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| SimpleExpr collateKeyword StringName %prec unaryMinusPrecedence
-		{
-
-		expr := &ast.CollateExpr{}
-		expr.Expr = $1
-		expr.Collation = $3.(string)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| WindowFuncCall
-		{
-		$$ = $1.(ast.ExprNode)
-		}
-	/* https://dev.mysql.com/doc/refman/8.0/en/fulltext-search.html */
-	| matchKeyword '(' ColumnNameList ')' againstKeyword '(' BitExpr MatchAgainstOpt ')'
-		{
-
-		expr := &ast.MatchAgainst{}
-		expr.Columns = $3.([]ast.QualifiedName)
-		expr.Expr = $7
-
-		switch $8.(int) {
-		case 1:
-			expr.Modifier = ast.MatchAgainstBoolean
-		case 2:
-			expr.QueryExpansion = true
-		}
-		$$ = expr
-		expr.SetSpan(yyVAL.span)
-		}
-	| Literal
-	| parameterToken
-		{
-		$$ = yyGetParser(yylex).newParamMarkerExpr(yyS[yypt].span)
-		}
-	| Variable
-	| SumExpr
-	| '!' SimpleExpr %prec unaryMinusPrecedence
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Not)
-		expr.BaseUnaryExpr.Expr = $2
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| '~' SimpleExpr %prec unaryMinusPrecedence
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.BitNeg)
-		expr.BaseUnaryExpr.Expr = $2
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| '-' SimpleExpr %prec unaryMinusPrecedence
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Minus)
-		expr.BaseUnaryExpr.Expr = $2
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| '+' SimpleExpr %prec unaryMinusPrecedence
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Plus)
-		expr.BaseUnaryExpr.Expr = $2
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| SimpleExpr concatenationToken SimpleExpr
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.Concat, loc.InvalidSpan())
-		expr.BaseCallExpr.Args = []ast.ExprNode{$1, $3}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| highPrecedenceNotToken SimpleExpr %prec unaryMinusPrecedence
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Not)
-		expr.BaseUnaryExpr.Expr = $2
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| SubSelect %prec emptyPrecedence /* Complete nested query parentheses before treating the subquery as a scalar. */
-	| '(' Expression ')'
-		{
-
-		startOffset := yyGetParser(yylex).startOffset(&yyS[yypt-1])
-		endOffset := yyGetParser(yylex).endOffset(&yyS[yypt])
-		innerExpr := $2
-		innerExpr.SetText(yyGetParser(yylex).src[startOffset:endOffset])
-		expr := &ast.ParenthesesExpr{}
-		expr.Expr = innerExpr
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| '(' ExpressionList ',' Expression ')'
-		{
-
-		values := append($2, $4)
-		expr := &ast.RowExpr{}
-		expr.BaseRowExpr.Items = values
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| rowKeyword '(' ExpressionList ',' Expression ')'
-		{
-
-		values := append($3, $5)
-		expr := &ast.RowExpr{}
-		expr.BaseRowExpr.Items = values
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| existsKeyword SubSelect
-		{
-
-		sq := $2.(*ast.SubqueryExpr)
-		expr := &ast.ExistsSubqueryExpr{}
-		expr.Sel = sq
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| binaryKeyword SimpleExpr %prec unaryMinusPrecedence
-		{
-
-		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#operator_binary
-		expr := &ast.FuncCastExpr{}
-		expr.Expr = $2
-		expr.Type = syntaxTypeNode(yylex, ast.NewTypeName("BINARY"), yyS[yypt-1].span)
-		expr.FunctionType = ast.CastBinaryOperator
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| castFunction '(' Expression asKeyword CastType ')'
-		{
-
-		/* See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_cast */
-		expr := &ast.FuncCastExpr{}
-		expr.Expr = $3
-		expr.Type = syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span)
-		expr.FunctionType = ast.CastFunction
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| castFunction '(' Expression CastTimeZone asKeyword CastDatetimeType ')'
-		{
-
-		/* AT TIME ZONE / AT LOCAL may only target DATETIME[(fsp)]. */
-		expr := &ast.FuncCastExpr{}
-		expr.Expr = $3
-		expr.Type = syntaxTypeNode(yylex, $6.(*ast.TypeName), yyS[yypt-1].span)
-		expr.FunctionType = ast.CastFunction
-		expr.TimeZone = $4.(*ast.CastTimeZone)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| caseKeyword ExpressionOpt WhenClauseList ElseOpt endKeyword
-		{
-
-		expr := &ast.CaseExpr{}
-		expr.WhenClauses = $3.([]*ast.WhenClause)
-
-		if $2 != nil {
-			expr.Value = $2
-		}
-		if $4 != nil {
-			expr.ElseClause = $4.(ast.ExprNode)
-		}
-		expr.SetSpan(yyVAL.span)
-		$$ = expr
-		}
-	| convertKeyword '(' Expression ',' CastType ')'
-		{
-
-		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
-		expr := &ast.FuncCastExpr{}
-		expr.Expr = $3
-		expr.Type = syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span)
-		expr.FunctionType = ast.CastConvertFunction
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| convertKeyword '(' Expression usingKeyword CharsetName ')'
-		{
-
-		// See https://dev.mysql.com/doc/refman/5.7/en/cast-functions.html#function_convert
-		charset := $5.(lex.Ident)
-		charset.Name = charsetName(charset)
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-		expr.Charset = charset
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| defaultKeyword '(' ColumnRef ')'
-		{
-
-		expr := &ast.DefaultExpr{}
-		expr.Name = $3.(*ast.ColumnRef).Name
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| valuesKeyword '(' ColumnRef ')' %prec belowInsertValuesPrecedence
-		{
-
-		expr := &ast.ValuesExpr{}
-		expr.Column = $3.(*ast.ColumnRef)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| valueKeyword '(' ColumnRef ')'
-		{
-
-		expr := &ast.ValuesExpr{}
-		expr.Column = $3.(*ast.ColumnRef)
-		expr.Singular = true
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| ColumnRef jsonExtractToken stringLiteralToken
-		{
-
-		pathLiteral := stringLiteral(yylex, $3, yyS[yypt].span)
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.JSONExtract, loc.InvalidSpan())
-		expr.BaseCallExpr.Args = []ast.ExprNode{$1, pathLiteral}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| ColumnRef jsonUnquoteExtractToken stringLiteralToken
-		{
-
-		pathLiteral := stringLiteral(yylex, $3, yyS[yypt].span)
-		extractExpr := &ast.FuncCallExpr{}
-		extractExpr.BaseCallExpr.Name = functionName(yylex, ast.JSONExtract, loc.InvalidSpan())
-		extractExpr.BaseCallExpr.Args = []ast.ExprNode{$1, pathLiteral}
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.JSONUnquote, loc.InvalidSpan())
-		expr.BaseCallExpr.Args = []ast.ExprNode{extractExpr}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-DistinctKeyword:
-	distinctKeyword
-	| distinctrowKeyword
-	;
-
-SetQuantifier:
-	allKeyword
-		{
-		$$ = false
-		}
-	| DistinctKeyword
-		{
-		$$ = true
-		}
-	;
-
-SetQuantifierDefaultAllOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| SetQuantifier
-	;
-
-SetQuantifierDefaultDistinctOpt:
-	/* EMPTY */
-		{
-		$$ = true
-		}
-	| SetQuantifier
-	;
-
-AggregateQuantifierOpt:
-	SetQuantifierDefaultAllOpt
-	| DistinctKeyword allKeyword
-		{
-		$$ = true
-		}
-	;
-
-FunctionNameConflict:
-	asciiKeyword
-	| charsetKeyword
-	| coalesceKeyword
-	| collationKeyword
-	| dateKeyword
-	| databaseKeyword
-	| dayKeyword
-	| hourKeyword
-	| ifKeyword
-	| formatKeyword
-	| leftKeyword
-	| logKeyword
-	| microsecondKeyword
-	| minuteKeyword
-	| monthKeyword
-	| nowFunction
-	| quarterKeyword
-	| repeatKeyword
-	| replaceKeyword
-	| reverseKeyword
-	| rightKeyword
-	| rowCountKeyword
-	| secondKeyword
-	| timeKeyword
-	| timestampKeyword
-	| truncateKeyword
-	| userKeyword
-	| weekKeyword
-	| yearKeyword
-	| uuidKeyword
-	;
-
-EmptyParensOpt:
-		{
-
-		}
-	| '(' ')'
-		{
-
-		}
-	;
-
-FunctionNameWithOptionalParens:
-	currentUserKeyword
-	| currentDateKeyword
-	| currentRoleKeyword
-	| utcDateKeyword
-	;
-
-FunctionNameDatetimePrecision:
-	currentTimeKeyword
-	| currentTimestampKeyword
-	| localtimeKeyword
-	| localtimestampKeyword
-	| utcTimeKeyword
-	| utcTimestampKeyword
-	;
-
-FunctionCallKeyword:
-	FunctionNameConflict '(' ExpressionListOpt ')'
-		{
-
-		args := $3
-		if err := validateFunctionCall($1, args); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = args
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| intervalKeyword '(' Expression ',' ExpressionList ')'
-		{
-
-		args := append([]ast.ExprNode{$3}, $5...)
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = args
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| SpatialFunctionName '(' ExpressionListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| userFunction '(' ExpressionListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| FunctionNameWithOptionalParens EmptyParensOpt
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-1].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| currentDateFunction '(' ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-2].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| FunctionNameDatetimePrecision FuncDatetimePrecOpt
-		{
-
-		args := []ast.ExprNode{}
-		if $2 != nil {
-			args = append(args, $2.(ast.ExprNode))
-		}
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-1].span)
-		expr.BaseCallExpr.Args = args
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| charKeyword '(' ExpressionList ')'
-		{
-
-		nilVal := syntaxLiteral(yylex, pkast.LiteralNull, "null", loc.InvalidSpan())
-		args := $3
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.CharFunc, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = append(args, nilVal)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| charKeyword '(' ExpressionList usingKeyword CharsetName ')'
-		{
-
-		charset := stringLiteral(yylex, charsetName($5.(lex.Ident)), yyS[yypt-1].span)
-		args := $3
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.CharFunc, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = append(args, charset)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| dateKeyword stringLiteralToken
-		{
-
-		literal := stringLiteral(yylex, $2, yyS[yypt].span)
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.DateLiteral, yyS[yypt-1].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{literal}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| timeKeyword stringLiteralToken
-		{
-
-		literal := stringLiteral(yylex, $2, yyS[yypt].span)
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.TimeLiteral, yyS[yypt-1].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{literal}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| timestampKeyword stringLiteralToken
-		{
-
-		literal := stringLiteral(yylex, $2, yyS[yypt].span)
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.TimestampLiteral, yyS[yypt-1].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{literal}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| insertKeyword '(' ExpressionListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.InsertFunc, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| modKeyword '(' BitExpr ',' BitExpr ')'
-		{
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(opcode.Mod)
-		expr.BaseBinaryExpr.Left = $3
-		expr.BaseBinaryExpr.Right = $5
-		$$ = expr
-		}
-	| passwordKeyword '(' ExpressionListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, ast.PasswordFunc, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-FunctionCallNonKeyword:
-	weightStringKeyword '(' Expression WeightStringAsOpt WeightStringLevelOpt ')'
-		{
-		expr := $4.(*ast.WeightStringExpr)
-		level := $5.(*ast.WeightStringExpr)
-		if expr.CastType == ast.WeightStringCastBinary && level.HasLevel {
-			yyAppendErr(yylex, yyErrorf(yylex, "WEIGHT_STRING AS BINARY does not allow LEVEL"))
-			return 1
-		}
-		expr.Expr = $3
-		expr.Levels = level.Levels
-		expr.LevelRange = level.LevelRange
-		expr.HasLevel = level.HasLevel
-		expr.Level = level.Level
-		expr.LevelOrder = level.LevelOrder
-		expr.Reverse = level.Reverse
-		$$ = expr
-		$$.SetSpan(yyVAL.span)
-		}
-	| weightStringKeyword '(' Expression ',' WeightStringParam ',' WeightStringParam ',' WeightStringParam ')'
-		{
-
-		expr := &ast.WeightStringExpr{}
-		expr.Expr = $3
-		expr.Params = []ast.ExprNode{$5, $7, $9}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| currentTimeFunction '(' FuncDatetimePrecListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3.([]ast.ExprNode)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| sysDateFunction '(' FuncDatetimePrecListOpt ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = $3.([]ast.ExprNode)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| FunctionNameDateArithMultiForms '(' Expression ',' Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{
-			$3,
-			$5,
-		}
-		expr.Unit = syntaxIdent(yylex, "DAY", loc.InvalidSpan())
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| FunctionNameDateArithMultiForms '(' Expression ',' intervalKeyword Expression TimeUnit ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{
-			$3,
-			$6,
-		}
-		expr.Unit = syntaxIdent(yylex, $7, yyS[yypt-1].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| FunctionNameDateArith '(' Expression ',' intervalKeyword Expression TimeUnit ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{
-			$3,
-			$6,
-		}
-		expr.Unit = syntaxIdent(yylex, $7, yyS[yypt-1].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| extractFunction '(' TimeUnit fromKeyword Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$5}
-		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-3].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| getFormatKeyword '(' GetFormatSelector ',' Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$5}
-		expr.FormatSelector = syntaxIdent(yylex, $3, yyS[yypt-3].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| positionFunction '(' BitExpr inKeyword Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| substringFunction '(' Expression ',' Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| substringFunction '(' Expression fromKeyword Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| substringFunction '(' Expression ',' Expression ',' Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5, $7}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| substringFunction '(' Expression fromKeyword Expression forKeyword Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3, $5, $7}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| timestampaddKeyword '(' TimestampUnit ',' Expression ',' Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $7}
-		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-5].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| timestampdiffKeyword '(' TimestampUnit ',' Expression ',' Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $7}
-		expr.Unit = syntaxIdent(yylex, $3, yyS[yypt-5].span)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| trimFunction '(' Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| trimFunction '(' Expression fromKeyword Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$5, $3}
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| trimFunction '(' TrimDirection fromKeyword Expression ')'
-		{
-
-		nilVal := syntaxLiteral(yylex, pkast.LiteralNull, "null", loc.InvalidSpan())
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$5, nilVal}
-		expr.TrimDirection = $3.(ast.TrimDirectionType)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| trimFunction '(' TrimDirection Expression fromKeyword Expression ')'
-		{
-
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-6].span)
-		expr.BaseCallExpr.Args = []ast.ExprNode{$6, $4}
-		expr.TrimDirection = $3.(ast.TrimDirectionType)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-WeightStringAsOpt:
-		{
-		/* EMPTY */
-		$$ = &ast.WeightStringExpr{}
-		}
-	| asKeyword charKeyword '(' WeightStringLength ')'
-		{
-
-		expr := &ast.WeightStringExpr{}
-		expr.CastType = ast.WeightStringCastChar
-		expr.Length = $4.(uint64)
-		$$ = expr
-		}
-	| asKeyword binaryKeyword '(' WeightStringLength ')'
-		{
-
-		expr := &ast.WeightStringExpr{}
-		expr.CastType = ast.WeightStringCastBinary
-		expr.Length = $4.(uint64)
-		$$ = expr
-		}
-	;
-
-WeightStringLevelOpt:
-		{
-		/* EMPTY */
-		$$ = &ast.WeightStringExpr{}
-		}
-	| levelKeyword WeightStringLevelList
-		{
-
-		levels := $2.([]ast.WeightStringLevel)
-		first := levels[0]
-		expr := &ast.WeightStringExpr{}
-		expr.HasLevel = true
-		expr.Levels = levels
-		expr.Level = first.Number
-		expr.LevelOrder = first.Order
-		expr.Reverse = first.Reverse
-		$$ = expr
-		}
-	| levelKeyword UnsignedInteger '-' UnsignedInteger
-		{
-
-		expr := &ast.WeightStringExpr{}
-		expr.HasLevel = true
-		expr.Level = $2.(uint64)
-		levelRange := &ast.WeightStringLevelRange{}
-		levelRange.Start = $2.(uint64)
-		levelRange.End = $4.(uint64)
-		expr.LevelRange = levelRange
-		$$ = expr
-		}
-	;
-
-WeightStringLevelList:
-	WeightStringLevelItem
-		{
-		$$ = []ast.WeightStringLevel{$1.(ast.WeightStringLevel)}
-		}
-	| WeightStringLevelList ',' WeightStringLevelItem
-		{
-		$$ = append($1.([]ast.WeightStringLevel), $3.(ast.WeightStringLevel))
-		}
-	;
-
-WeightStringLevelItem:
-	UnsignedInteger WeightStringLevelFlagsOpt
-		{
-
-		flags := $2.(int)
-		weightStringLevel := ast.WeightStringLevel{}
-		weightStringLevel.Number = $1.(uint64)
-
-		if flags&1 != 0 {
-			weightStringLevel.Order = ast.WeightStringLevelOrderAsc
-		} else if flags&2 != 0 {
-			weightStringLevel.Order = ast.WeightStringLevelOrderDesc
-		}
-		weightStringLevel.Reverse = flags&4 != 0
-		$$ = weightStringLevel
-		}
-	;
-
-WeightStringLevelFlagsOpt:
-	/* EMPTY */
-		{
-		$$ = 0
-		}
-	| ascKeyword
-		{
-		$$ = 1
-		}
-	| descKeyword
-		{
-		$$ = 2
-		}
-	| reverseKeyword
-		{
-		$$ = 4
-		}
-	| ascKeyword reverseKeyword
-		{
-		$$ = 1 | 4
-		}
-	| descKeyword reverseKeyword
-		{
-		$$ = 2 | 4
-		}
-	;
-
-WeightStringLength:
-	LengthNum
-		{
-		value := $1.(uint64)
-		if value == 0 {
-			yyAppendErr(yylex, yyErrorf(yylex, "length must be greater than zero"))
-			return 1
-		}
-		$$ = value
-		}
-	| hexLiteralToken
-		{
-		value, err := hexInteger(yyDollar[1].text, true)
-		if err != nil || value == 0 {
-			yyAppendErr(yylex, yyErrorf(yylex, "expected a positive integer length"))
-			return 1
-		}
-		$$ = value
-		}
-	;
-
-UnsignedInteger:
-	LengthNum
-	| HexInteger
-	;
-
-HexInteger:
-	hexLiteralToken
-		{
-		value, err := hexInteger(yyDollar[1].text, false)
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = value
-		}
-	;
-
-WeightStringParam:
-	NumLiteral
-		{
-		$$ = $1.(ast.ExprNode)
-		}
-	| hexLiteralToken
-		{
-		value, err := hexInteger(yyDollar[1].text, true)
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = numericLiteral(yylex, value, yyS[yypt].span)
-		}
-	| '+' NumLiteral
-		{
-
-		expr := &ast.UnaryOperationExpr{}
-		expr.BaseUnaryExpr.Op = pkast.Operator(opcode.Plus)
-		expr.BaseUnaryExpr.Expr = $2.(ast.ExprNode)
-		$$ = expr
-		}
-	;
-
-GetFormatSelector:
-	dateKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| datetimeKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| timeKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| timestampKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	;
-
-FunctionNameDateArith:
-	dateAddFunction
-	| dateSubFunction
-	;
-
-FunctionNameDateArithMultiForms:
-	addDateFunction
-	| subtractDateFunction
-	;
-
-TrimDirection:
-	bothKeyword
-		{
-		$$ = ast.TrimBoth
-		}
-	| leadingKeyword
-		{
-		$$ = ast.TrimLeading
-		}
-	| trailingKeyword
-		{
-		$$ = ast.TrimTrailing
-		}
-	;
-
-SumExpr:
-	avgKeyword '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| bitAndFunction '(' Expression ')' OverClauseOpt
-		{
-
-		if $5 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			expr.Spec = *($5.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| bitAndFunction '(' allKeyword Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| bitOrFunction '(' Expression ')' OverClauseOpt
-		{
-
-		if $5 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			expr.Spec = *($5.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| bitOrFunction '(' allKeyword Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| bitXorFunction '(' Expression ')' OverClauseOpt
-		{
-
-		if $5 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			expr.Spec = *($5.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| bitXorFunction '(' allKeyword Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| countFunction '(' DistinctKeyword ExpressionList ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = $4
-			expr.Distinct = true
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = $4
-			expr.Distinct = true
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| countFunction '(' allKeyword Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| countFunction '(' Expression ')' OverClauseOpt
-		{
-
-		if $5 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			expr.Spec = *($5.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$3}
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| countFunction '(' '*' ')' OverClauseOpt
-		{
-
-		if $5 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.Star = true
-			expr.Spec = *($5.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-			expr.Star = true
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| groupConcatFunction '(' AggregateQuantifierOpt ExpressionList OrderByClauseOpt GroupConcatSeparatorOpt SelectLimitOpt ')' OverClauseOpt
-		{
-
-		args := $4
-		if $9 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-8].span)
-			expr.BaseCallExpr.Args = args
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($9.(*ast.WindowSpec))
-
-			if $5 != nil {
-				expr.OrderBy = $5.(*ast.OrderByClause)
-			}
-			if $6 != nil {
-				expr.Separator = $6.(ast.ExprNode)
-			}
-			if $7 != nil {
-				expr.Limit = $7.(*ast.Limit)
-			}
-			$$ = expr
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-8].span)
-			expr.BaseCallExpr.Args = args
-			expr.Distinct = $3.(bool)
-
-			if $5 != nil {
-				expr.OrderBy = $5.(*ast.OrderByClause)
-			}
-			if $6 != nil {
-				expr.Separator = $6.(ast.ExprNode)
-			}
-			if $7 != nil {
-				expr.Limit = $7.(*ast.Limit)
-			}
-			$$ = expr
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| jsonArrayAggregateFunction '(' AggregateQuantifierOpt Expression OrderByClauseOpt SelectLimitOpt ')' OverClauseOpt
-		{
-
-		if $8 != nil {
-			if $3.(bool) || $5 != nil || $6 != nil {
-				yyAppendErr(yylex, yyErrorf(yylex, "JSON_ARRAYAGG window calls do not accept DISTINCT, ORDER BY, or LIMIT"))
-				return 1
-			}
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Spec = *($8.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-7].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-
-			if $5 != nil {
-				expr.OrderBy = $5.(*ast.OrderByClause)
-			}
-			if $6 != nil {
-				expr.Limit = $6.(*ast.Limit)
-			}
-			$$ = expr
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| maxFunction '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| minFunction '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| sumFunction '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| populationStandardDeviationFunction '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| sampleStandardDeviationFunction '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| populationVarianceFunction '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, ast.AggFuncVarPop, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, ast.AggFuncVarPop, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| sampleVarianceFunction '(' AggregateQuantifierOpt Expression ')' OverClauseOpt
-		{
-
-		if $6 != nil {
-			expr := &ast.WindowFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			expr.Spec = *($6.(*ast.WindowSpec))
-			$$ = expr
-
-		} else {
-			expr := &ast.AggregateFuncExpr{}
-			expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-5].span)
-			expr.BaseCallExpr.Args = []ast.ExprNode{$4}
-			expr.Distinct = $3.(bool)
-			$$ = expr
-
-		}
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	;
-
-GroupConcatSeparatorOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| separatorKeyword stringLiteralToken
-		{
-		$$ = stringLiteral(yylex, $2, yyS[yypt].span)
-		}
-	;
-
-FunctionCallGeneric:
-	identifierToken '(' ExpressionListOpt ')' %prec belowWithinPrecedence
-		{
-
-		args := $3
-		if err := validateSourceFunctionCall(yylex, yyDollar[1].offset, $1, args); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		expr := &ast.FuncCallExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-3].span)
-		expr.BaseCallExpr.Args = args
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| identifierToken '(' ExpressionListOpt ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-4].span)
-		expr.BaseCallExpr.Args = $3
-		expr.Spec = $5.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	| identifierToken '(' ExpressionListOpt ')' withinKeyword groupKeyword '(' WithinGroupOrderBy ')' OverClause
-		{
-
-		expr := &ast.WindowFuncExpr{}
-		expr.BaseCallExpr.Name = functionName(yylex, $1, yyS[yypt-9].span)
-		expr.BaseCallExpr.Args = $3
-		expr.WithinGroup = $8.(*ast.OrderByClause)
-		expr.Spec = $10.(ast.WindowSpec)
-		$$ = expr
-
-		$$.(ast.ExprNode).SetSpan(yyVAL.span)
-		}
-	;
-
-FuncDatetimePrecOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| '(' ')'
-		{
-		$$ = nil
-		}
-	| '(' integerLiteralToken ')'
-		{
-		expr := numericLiteral(yylex, $2, yyS[yypt-1].span)
-		$$ = expr
-		}
-	;
-
-TimeUnit:
-	microsecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| secondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| minuteKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| hourKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| dayKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| weekKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| monthKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| quarterKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| yearKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| secondMicrosecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| minuteMicrosecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| minuteSecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| hourMicrosecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| hourSecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| hourMinuteKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| dayMicrosecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| daySecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| dayMinuteKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| dayHourKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| yearMonthKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	;
-
-TimestampUnit:
-	microsecondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| secondKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| minuteKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| hourKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| dayKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| weekKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| monthKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| quarterKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| yearKeyword
-		{
-		$$ = strings.ToUpper($1)
-		}
-	| identifierToken
-		{
-		unit := strings.ToUpper($1)
-		switch unit {
-		case "SQL_TSI_SECOND", "SQL_TSI_MINUTE",
-			"SQL_TSI_HOUR", "SQL_TSI_DAY", "SQL_TSI_WEEK", "SQL_TSI_MONTH", "SQL_TSI_QUARTER", "SQL_TSI_YEAR":
-			$$ = unit
-		default:
-			yyAppendErr(yylex, yyErrorf(yylex, "invalid TIMESTAMPADD/TIMESTAMPDIFF unit %q", $1))
-			return 1
-		}
-		}
-	;
-
-ExpressionOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| Expression
-		{
-		$$ = $1
-		}
-	;
-
-// Names and keywords
-// Identifier
-Identifier:
-	identifierToken
-	| UnReservedKeyword
-	| NotKeywordToken
-	;
-
-ExpressionList:
-	Expression %prec belowCommaPrecedence
-		{
-		$$ = []ast.ExprNode{$1}
-		}
-	| ExpressionList ',' Expression
-		{
-		$$ = append($1, $3)
-		}
-	;
-
-MaxValueOrExpressionList:
-	MaxValueOrExpression
-		{
-		$$ = []ast.ExprNode{$1}
-		}
-	| MaxValueOrExpressionList ',' MaxValueOrExpression
-		{
-		$$ = append($1, $3)
-		}
-	;
-
-ExpressionListOpt:
-	/* EMPTY */
-		{
-		$$ = []ast.ExprNode{}
-		}
-	| ExpressionList
-	;
-
-FuncDatetimePrecListOpt:
-	/* EMPTY */
-		{
-		$$ = []ast.ExprNode{}
-		}
-	| FuncDatetimePrecList
-		{
-		$$ = $1
-		}
-	;
-
-FuncDatetimePrecList:
-	integerLiteralToken
-		{
-		expr := numericLiteral(yylex, $1, yyS[yypt].span)
-		$$ = []ast.ExprNode{expr}
-		}
-	;
-
-BoolPri:
-	BoolPri IsOrNotOp nullKeyword %prec isKeyword
-		{
-
-		var operand ast.ExprNode = $1
-		var not bool = !$2.(bool)
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.IsNullExpr{}
-		expr.Expr = operand
-		expr.Not = not
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.IsNullExpr)(expr)
-		}
-	| BoolPri CompareOp PredicateExpr %prec equalToken
-		{
-
-		var op opcode.Op = $2.(opcode.Op)
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = $3
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| BoolPri CompareOp AnyOrAll SubSelect %prec equalToken
-		{
-
-		sq := $4.(*ast.SubqueryExpr)
-		expr := &ast.CompareSubqueryExpr{}
-		expr.Op = $2.(opcode.Op)
-		expr.L = $1
-		expr.R = sq
-		expr.All = $3.(bool)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| BoolPri CompareOp AnyOrAll '(' ValuesStmt ')' %prec equalToken
-		{
-
-		sq := &ast.SubqueryExpr{}
-		sq.Query = $5.(*ast.ValuesStmt)
-
-		sq.SetSpan(loc.Cover(yyS[yypt-2].span, yyS[yypt].span))
-		expr := &ast.CompareSubqueryExpr{}
-		expr.Op = $2.(opcode.Op)
-		expr.L = $1
-		expr.R = sq
-		expr.All = $3.(bool)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| BoolPri CompareOp singleAtIdentifierToken assignmentToken PredicateExpr
-		{
-
-		variable := &ast.VariableExpr{}
-		variable.Target = syntaxAtVariableTarget(yylex, $3, yyS[yypt-2].span)
-		variable.Value = $5
-
-		variable.SetSpan(loc.Cover(yyS[yypt-2].span, yyS[yypt].span))
-		var op opcode.Op = $2.(opcode.Op)
-		var left ast.ExprNode = $1
-		var right ast.ExprNode = variable
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BinaryOperationExpr{}
-		expr.BaseBinaryExpr.Op = pkast.Operator(op)
-		expr.BaseBinaryExpr.Left = left
-		expr.BaseBinaryExpr.Right = right
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BinaryOperationExpr)(expr)
-		}
-	| PredicateExpr
-	;
-
-CompareOp:
-	greaterEqualToken
-		{
-		$$ = opcode.GE
-		}
-	| '>'
-		{
-		$$ = opcode.GT
-		}
-	| lessEqualToken
-		{
-		$$ = opcode.LE
-		}
-	| '<'
-		{
-		$$ = opcode.LT
-		}
-	| notEqualToken
-		{
-		$$ = opcode.NE
-		}
-	| notEqualAngleToken
-		{
-		$$ = opcode.NE
-		}
-	| equalToken
-		{
-		$$ = opcode.EQ
-		}
-	| nullSafeEqualToken
-		{
-		$$ = opcode.NullEQ
-		}
-	;
-
-BetweenOrNotOp:
-	betweenKeyword
-		{
-		$$ = true
-		}
-	| notKeyword betweenKeyword
-		{
-		$$ = false
-		}
-	;
-
-IsOrNotOp:
-	isKeyword
-		{
-		$$ = true
-		}
-	| isKeyword notKeyword
-		{
-		$$ = false
-		}
-	;
-
-InOrNotOp:
-	inKeyword
-		{
-		$$ = true
-		}
-	| notKeyword inKeyword
-		{
-		$$ = false
-		}
-	;
-
-LikeOrNotOp:
-	likeKeyword
-		{
-		$$ = true
-		}
-	| notKeyword likeKeyword
-		{
-		$$ = false
-		}
-	;
-
-RegexpOrNotOp:
-	RegexpKeyword
-		{
-		$$ = true
-		}
-	| notKeyword RegexpKeyword
-		{
-		$$ = false
-		}
-	;
-
-AnyOrAll:
-	anyKeyword
-		{
-		$$ = false
-		}
-	| someKeyword
-		{
-		$$ = false
-		}
-	| allKeyword
-		{
-		$$ = true
-		}
-	;
-
-PredicateExpr:
-	BitExpr InOrNotOp '(' ExpressionList ')'
-		{
-
-		var operand ast.ExprNode = $1
-		var list []ast.ExprNode = $4
-		var subquery ast.ExprNode = nil
-		var not bool = !$2.(bool)
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.PatternInExpr{}
-		expr.Expr = operand
-		expr.List = list
-		expr.Sel = subquery
-		expr.Not = not
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.PatternInExpr)(expr)
-		}
-	| BitExpr InOrNotOp SubSelect
-		{
-
-		sq := $3.(*ast.SubqueryExpr)
-		var operand ast.ExprNode = $1
-		var list []ast.ExprNode = nil
-		var subquery ast.ExprNode = sq
-		var not bool = !$2.(bool)
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.PatternInExpr{}
-		expr.Expr = operand
-		expr.List = list
-		expr.Sel = subquery
-		expr.Not = not
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.PatternInExpr)(expr)
-		}
-	| BitExpr BetweenOrNotOp BitExpr andKeyword PredicateExpr
-		{
-
-		var operand ast.ExprNode = $1
-		var left ast.ExprNode = $3
-		var right ast.ExprNode = $5
-		var not bool = !$2.(bool)
-		var resultSpan loc.Span = yyVAL.span
-
-		expr := &ast.BetweenExpr{}
-		expr.Expr = operand
-		expr.Left = left
-		expr.Right = right
-		expr.Not = not
-
-		expr.SetSpan(resultSpan)
-		$$ = (*ast.BetweenExpr)(expr)
-		}
-	| BitExpr LikeOrNotOp Expression LikeEscapeOpt %prec likeKeyword
-		{
-
-		escapeExpr, _ := $4.(ast.ExprNode)
-		escape := byte('\\')
-		if text, ok := literalStringValue(escapeExpr); ok {
-			if len(text) <= 1 {
-				escapeExpr = nil
-			}
-			if len(text) == 1 {
-				escape = text[0]
-				escapeExpr = nil
-			}
-		}
-		expr := &ast.PatternLikeExpr{}
-		expr.Expr = $1
-		expr.Pattern = $3
-		expr.Not = !$2.(bool)
-		expr.Escape = escape
-		expr.EscapeExpr = escapeExpr
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| BitExpr RegexpOrNotOp Expression %prec regexpKeyword
-		{
-
-		expr := &ast.PatternRegexpExpr{}
-		expr.Expr = $1
-		expr.Pattern = $3
-		expr.Not = !$2.(bool)
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	/* https://dev.mysql.com/doc/refman/8.0/en/json-search-functions.html#operator_member-of */
-	| BitExpr memberKeyword ofKeyword '(' SimpleExpr ')' %prec memberKeyword
-		{
-
-		expr := &ast.MemberOfExpr{}
-		expr.Value = $1
-		expr.Array = $5
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	/* https://dev.mysql.com/doc/refman/8.0/en/string-functions.html#operator_sounds-like */
-	| BitExpr soundsKeyword likeKeyword BitExpr %prec soundsKeyword
-		{
-
-		expr := &ast.SoundsLikeExpr{}
-		expr.Expr = $1
-		expr.Pattern = $4
-		$$ = expr
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| BitExpr %prec emptyPrecedence
-	;
-
-RegexpKeyword:
-	regexpKeyword
-	| rlikeKeyword
-	;
-
-LikeEscapeOpt:
-	%prec emptyPrecedence
-		{
-		$$ = (ast.ExprNode)(nil)
-		}
-	| escapeKeyword SimpleExpr
-		{
-		$$ = $2
-		}
-	;
-
-/* https://dev.mysql.com/doc/refman/8.0/en/fulltext-search.html */
-MatchAgainstOpt:
-	/* EMPTY */
-		{
-		$$ = 0
-		}
-	| inKeyword naturalKeyword languageKeyword modeKeyword
-		{
-		$$ = 0
-		}
-	| inKeyword booleanKeyword modeKeyword
-		{
-		$$ = 1
-		}
-	| withKeyword queryKeyword expansionKeyword
-		{
-		$$ = 2
-		}
-	| inKeyword naturalKeyword languageKeyword modeKeyword withKeyword queryKeyword expansionKeyword
-		{
-		$$ = 2
-		}
-	;
-
-// Type names
-// Type Begin
-Type:
-	NumericType
-		{
-		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
-		}
-	| StringType
-		{
-		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
-		}
-	| DateAndTimeType
-		{
-		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
-		}
-	| SpatialType
-		{
-		$$ = syntaxTypeNode(yylex, $1.(*ast.TypeName), yyS[yypt].span)
-		}
-	;
-
-SpatialType:
-	geometryKeyword
-		{
-		$$ = ast.NewTypeName("GEOMETRY")
-		}
-	| pointKeyword
-		{
-		$$ = ast.NewTypeName("POINT")
-		}
-	| linestringKeyword
-		{
-		$$ = ast.NewTypeName("LINESTRING")
-		}
-	| polygonKeyword
-		{
-		$$ = ast.NewTypeName("POLYGON")
-		}
-	| multipointKeyword
-		{
-		$$ = ast.NewTypeName("MULTIPOINT")
-		}
-	| multilinestringKeyword
-		{
-		$$ = ast.NewTypeName("MULTILINESTRING")
-		}
-	| multipolygonKeyword
-		{
-		$$ = ast.NewTypeName("MULTIPOLYGON")
-		}
-	| geometrycollectionKeyword
-		{
-		$$ = ast.NewTypeName("GEOMETRYCOLLECTION")
-		}
-	;
-
-SpatialFunctionName:
-	geometryKeyword
-	| pointKeyword
-	| linestringKeyword
-	| polygonKeyword
-	| multipointKeyword
-	| multilinestringKeyword
-	| multipolygonKeyword
-	| geometrycollectionKeyword
-	;
-
-NumericType:
-	IntegerType FieldLenOpt NumericTypeOptionListOpt
-		{
-		typeName := newSyntaxType($1.(byte))
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		for _, o := range $3.([]*ast.TypeOpt) {
-			if o.IsUnsigned {
-				typeName.Unsigned = true
-			}
-			if o.IsZerofill {
-				typeName.Zerofill = true
-			}
-		}
-		$$ = typeName
-		}
-	| BooleanType NumericTypeOptionListOpt
-		{
-		typeName := ast.NewTypeName("BOOL")
-		for _, o := range $2.([]*ast.TypeOpt) {
-			if o.IsUnsigned {
-				typeName.Unsigned = true
-			}
-			if o.IsZerofill {
-				typeName.Zerofill = true
-			}
-		}
-		$$ = typeName
-		}
-	| FixedPointType NumericPrecisionOpt NumericTypeOptionListOpt
-		{
-		typeName := newSyntaxType($1.(byte))
-		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
-		for _, o := range $3.([]*ast.TypeOpt) {
-			if o.IsUnsigned {
-				typeName.Unsigned = true
-			}
-			if o.IsZerofill {
-				typeName.Zerofill = true
-			}
-		}
-		$$ = typeName
-		}
-	| FloatingPointType NumericPrecisionOpt NumericTypeOptionListOpt
-		{
-		typeName := newSyntaxType($1.(byte))
-		typeName.Modifiers = typeModifiers($2.([]*pkast.BaseLiteralExpr)...)
-		for _, o := range $3.([]*ast.TypeOpt) {
-			if o.IsUnsigned {
-				typeName.Unsigned = true
-			}
-			if o.IsZerofill {
-				typeName.Zerofill = true
-			}
-		}
-		$$ = typeName
-		}
-	| BitValueType FieldLenOpt
-		{
-		core := $2.(*pkast.BaseLiteralExpr)
-		length := typeLength(core)
-		if length < 1 {
-			if core == nil {
-				core = typeLiteral(yylex, pkast.LiteralInteger, "1", loc.InvalidSpan())
-			} else {
-				core.Value = "1"
-			}
-		} else if length > 64 {
-			yyAppendErr(yylex, ErrTooBigDisplayWidth.GenWithStackByArgs(length))
-		}
-		$$ = newSyntaxType($1.(byte))
-		$$.(*ast.TypeName).Modifiers = typeModifiers(core)
-		}
-	;
-
-IntegerType:
-	tinyintKeyword
-		{
-		$$ = mysql.TypeTiny
-		}
-	| smallintKeyword
-		{
-		$$ = mysql.TypeShort
-		}
-	| mediumintKeyword
-		{
-		$$ = mysql.TypeInt24
-		}
-	| intKeyword
-		{
-		$$ = mysql.TypeLong
-		}
-	| int1Keyword
-		{
-		$$ = mysql.TypeTiny
-		}
-	| int2Keyword
-		{
-		$$ = mysql.TypeShort
-		}
-	| int3Keyword
-		{
-		$$ = mysql.TypeInt24
-		}
-	| int4Keyword
-		{
-		$$ = mysql.TypeLong
-		}
-	| int8Keyword
-		{
-		$$ = mysql.TypeLonglong
-		}
-	| integerKeyword
-		{
-		$$ = mysql.TypeLong
-		}
-	| bigintKeyword
-		{
-		$$ = mysql.TypeLonglong
-		}
-	| longKeyword
-		{
-		// MariaDB accepts bare LONG as a column type (BIGINT).
-		$$ = mysql.TypeLonglong
-		}
-	;
-
-BooleanType:
-	boolKeyword
-		{
-		$$ = mysql.TypeTiny
-		}
-	| booleanKeyword
-		{
-		$$ = mysql.TypeTiny
-		}
-	;
-
-IntegerKeywordOpt:
-		{
-
-		}
-	| integerKeyword
-	| intKeyword
-	;
-
-FixedPointType:
-	decimalKeyword
-		{
-		$$ = mysql.TypeNewDecimal
-		}
-	| numericKeyword
-		{
-		$$ = mysql.TypeNewDecimal
-		}
-	;
-
-FloatingPointType:
-	floatKeyword
-		{
-		$$ = mysql.TypeFloat
-		}
-	| realKeyword
-		{
-		if yyGetParser(yylex).lexer.GetSQLMode().HasRealAsFloatMode() {
-			$$ = mysql.TypeFloat
-		} else {
-			$$ = mysql.TypeDouble
-		}
-		}
-	| doubleKeyword
-		{
-		$$ = mysql.TypeDouble
-		}
-	| doubleKeyword precisionKeyword
-		{
-		$$ = mysql.TypeDouble
-		}
-	;
-
-BitValueType:
-	bitKeyword
-		{
-		$$ = mysql.TypeBit
-		}
-	;
-
-StringType:
-	charKeyword FieldLen CharacterTypeModifiersOpt
-		{
-		typeName := ast.NewTypeName("CHAR")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		typeName.Charset = $3.(*ast.OptBinary).Charset
-		typeName.Binary = $3.(*ast.OptBinary).IsBinary
-		$$ = typeName
-		}
-	| charKeyword CharacterTypeModifiersOpt
-		{
-		typeName := ast.NewTypeName("CHAR")
-		typeName.Charset = $2.(*ast.OptBinary).Charset
-		typeName.Binary = $2.(*ast.OptBinary).IsBinary
-		$$ = typeName
-		}
-	| Varchar FieldLen CharacterTypeModifiersOpt
-		{
-		typeName := ast.NewTypeName("VARCHAR")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		typeName.Charset = $3.(*ast.OptBinary).Charset
-		typeName.Binary = $3.(*ast.OptBinary).IsBinary
-		$$ = typeName
-		}
-	| binaryKeyword FieldLenOpt
-		{
-		typeName := ast.NewTypeName("BINARY")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| varbinaryKeyword FieldLen
-		{
-		typeName := ast.NewTypeName("VARBINARY")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| BlobType
-		{
-		$$ = $1.(*ast.TypeName)
-		}
-	| TextType CharacterTypeModifiersOpt
-		{
-		typeName := $1.(*ast.TypeName)
-		typeName.Charset = $2.(*ast.OptBinary).Charset
-		typeName.Binary = $2.(*ast.OptBinary).IsBinary
-		$$ = typeName
-		}
-	| enumKeyword '(' StringList ')' TypeCharsetClauseOpt
-		{
-		$$ = ast.NewTypeName("ENUM")
-		$$.(*ast.TypeName).Modifiers = typeModifiers($3.([]*pkast.BaseLiteralExpr)...)
-		$$.(*ast.TypeName).Charset = $5.(lex.Ident)
-		}
-	| setKeyword '(' StringList ')' TypeCharsetClauseOpt
-		{
-		$$ = ast.NewTypeName("SET")
-		$$.(*ast.TypeName).Modifiers = typeModifiers($3.([]*pkast.BaseLiteralExpr)...)
-		$$.(*ast.TypeName).Charset = $5.(lex.Ident)
-		}
-	| jsonKeyword
-		{
-		$$ = ast.NewTypeName("JSON")
-		}
-	| uuidKeyword
-		{
-		$$ = ast.NewTypeName("UUID")
-		}
-	| inet4Keyword
-		{
-		$$ = ast.NewTypeName("INET4")
-		}
-	| inet6Keyword
-		{
-		$$ = ast.NewTypeName("INET6")
-		}
-	;
-
-Varchar:
-	varcharKeyword
-	;
-
-BlobType:
-	tinyblobKeyword
-		{
-		$$ = ast.NewTypeName("TINYBLOB")
-		}
-	| blobKeyword FieldLenOpt
-		{
-		typeName := ast.NewTypeName("BLOB")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| mediumblobKeyword
-		{
-		$$ = ast.NewTypeName("MEDIUMBLOB")
-		}
-	| longblobKeyword
-		{
-		$$ = ast.NewTypeName("LONGBLOB")
-		}
-	;
-
-TextType:
-	tinytextKeyword
-		{
-		$$ = ast.NewTypeName("TINYTEXT")
-		}
-	| textKeyword FieldLenOpt
-		{
-		typeName := ast.NewTypeName("TEXT")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| mediumtextKeyword
-		{
-		$$ = ast.NewTypeName("MEDIUMTEXT")
-		}
-	| longtextKeyword
-		{
-		$$ = ast.NewTypeName("LONGTEXT")
-		}
-	| longKeyword varcharKeyword
-		{
-		$$ = ast.NewTypeName("MEDIUMTEXT")
-		}
-	| longKeyword byteKeyword
-		{
-		$$ = ast.NewTypeName("LONGTEXT")
-		}
-	;
-
-DateAndTimeType:
-	dateKeyword
-		{
-		$$ = ast.NewTypeName("DATE")
-		}
-	| datetimeKeyword FieldLenOpt
-		{
-		typeName := ast.NewTypeName("DATETIME")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| timestampKeyword FieldLenOpt
-		{
-		typeName := ast.NewTypeName("TIMESTAMP")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| timeKeyword FieldLenOpt
-		{
-		typeName := ast.NewTypeName("TIME")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	| yearKeyword YearLenOpt NumericTypeOptionListOpt
-		{
-		typeName := ast.NewTypeName("YEAR")
-		typeName.Modifiers = typeModifiers($2.(*pkast.BaseLiteralExpr))
-		$$ = typeName
-		}
-	;
-
-FieldLen:
-	'(' LengthNum ')'
-		{
-		if $2.(uint64) > math.MaxInt64 {
-			yyAppendErr(yylex, yyErrorf(yylex, "field length is out of range"))
-			return 1
-		}
-		$$ = typeLiteral(yylex, pkast.LiteralInteger, strconv.FormatUint($2.(uint64), 10), yyS[yypt-1].span)
-		}
-	;
-
-FieldLenOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = (*pkast.BaseLiteralExpr)(nil)
-		}
-	| FieldLen
-		{
-		$$ = $1.(*pkast.BaseLiteralExpr)
-		}
-	;
-
-/* YEAR display width tolerating overflowed numeric literals: the lexer falls
-   back to a decimal literal for 20+ digit numbers, and MariaDB accepts such
-   YEAR(n) forms at parse time. */
-YearLenOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = (*pkast.BaseLiteralExpr)(nil)
-		}
-	| FieldLen
-		{
-		$$ = $1.(*pkast.BaseLiteralExpr)
-		}
-	| '(' decimalLiteralToken ')'
-		{
-		$$ = (*pkast.BaseLiteralExpr)(nil)
-		}
-	;
-
-NumericTypeOption:
-	unsignedKeyword
-		{
-
-		typeOpt := &ast.TypeOpt{}
-		typeOpt.IsUnsigned = true
-		$$ = typeOpt
-		}
-	| signedKeyword
-		{
-
-		typeOpt := &ast.TypeOpt{}
-		typeOpt.IsUnsigned = false
-		$$ = typeOpt
-		}
-	| zerofillKeyword
-		{
-
-		typeOpt := &ast.TypeOpt{}
-		typeOpt.IsZerofill = true
-		typeOpt.IsUnsigned = true
-		$$ = typeOpt
-		}
-	;
-
-NumericTypeOptionListOpt:
-	/* EMPTY */
-		{
-		$$ = []*ast.TypeOpt{}
-		}
-	| NumericTypeOptionListOpt NumericTypeOption
-		{
-		$$ = append($1.([]*ast.TypeOpt), $2.(*ast.TypeOpt))
-		}
-	;
-
-NumericPrecisionOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = []*pkast.BaseLiteralExpr(nil)
-		}
-	| FieldLen
-		{
-		$$ = []*pkast.BaseLiteralExpr{$1.(*pkast.BaseLiteralExpr)}
-		}
-	| Precision
-		{
-		$$ = $1.([]*pkast.BaseLiteralExpr)
-		}
-	;
-
-Precision:
-	'(' LengthNum ',' LengthNum ')'
-		{
-		flen, decimal := $2.(uint64), $4.(uint64)
-		// Both pinned servers reject floating-point display widths and
-		// fractional digits above the signed 32-bit range during parsing.
-		if flen > math.MaxInt32 || decimal > math.MaxInt32 {
-			yyAppendErr(yylex, yyErrorf(yylex, "Too big precision"))
-			return 1
-		}
-		$$ = []*pkast.BaseLiteralExpr{
-			typeLiteral(yylex, pkast.LiteralInteger, strconv.FormatUint(flen, 10), yyS[yypt-3].span),
-			typeLiteral(yylex, pkast.LiteralInteger, strconv.FormatUint(decimal, 10), yyS[yypt-1].span),
-		}
-		}
-	;
-
-BinaryModifierOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| binaryKeyword
-		{
-		$$ = true
 		}
 	;
 
@@ -14524,7 +14604,7 @@ PrepareStmt:
 	;
 
 PrepareSQL:
-	/* EMPTY */ stringLiteralToken
+	stringLiteralToken
 		{
 		$$ = $1
 		}
@@ -14542,7 +14622,7 @@ PrepareSQL:
  * EXECUTE stmt1;
  */
 ExecuteStmt:
-	executeKeyword Identifier ExecuteUsingOpt
+	executeKeyword Identifier OptExecuteUsing
 		{
 
 		stmt := &ast.ExecuteStmt{}
@@ -14552,7 +14632,7 @@ ExecuteStmt:
 		stmt.SetSpan(yyVAL.span)
 		$$ = stmt
 		}
-	| executeKeyword immediateKeyword Expression ExecuteUsingOpt
+	| executeKeyword immediateKeyword Expr OptExecuteUsing
 		{
 
 		stmt := &ast.ExecuteStmt{}
@@ -14565,8 +14645,9 @@ ExecuteStmt:
 		}
 	;
 
-ExecuteUsingOpt:
+OptExecuteUsing:
 	/* EMPTY */
+
 		{
 		$$ = []ast.ExprNode(nil)
 		}
@@ -14607,61 +14688,9 @@ DeallocateKeyword:
 	| dropKeyword
 	;
 
-// Prepared Statement End
-/* EMPTY */
-WithSelectStmt:
-	WithClause SelectStmt
-		{
-		stmt := $2.(*ast.SelectStmt)
-		stmt.With = $1.(*ast.WithClause)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| WithClause SetOprStmt
-		{
-		stmt := $2.(*ast.SetOprStmt)
-		stmt.With = $1.(*ast.WithClause)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| WithClause ValuesSetOprStmt
-		{
-		stmt := $2.(*ast.SetOprStmt)
-		stmt.With = $1.(*ast.WithClause)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| WithClause ParenthesizedQueryStmt
-		{
-		stmt := withClauseSelect($1.(*ast.WithClause), $2.(ast.QueryNode)).(ast.StmtNode)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-WithUpdateStmt:
-	WithClause UpdateStmt
-		{
-		stmt := $2.(*ast.UpdateStmt)
-		stmt.With = $1.(*ast.WithClause)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-WithDeleteStmt:
-	WithClause DeleteStmt
-		{
-		stmt := $2.(*ast.DeleteStmt)
-		stmt.With = $1.(*ast.WithClause)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
 // Table maintenance
 TruncateTableStmt:
-	truncateKeyword TableOpt TableName
+	truncateKeyword OptTable TableName
 		{
 
 		stmt := &ast.TruncateTableStmt{}
@@ -14672,67 +14701,9 @@ TruncateTableStmt:
 		}
 	;
 
-RowFormat:
-	rowFormatKeyword EqOpt defaultKeyword
-		{
-		$$ = ast.RowFormatDefault
-		}
-	| rowFormatKeyword EqOpt dynamicKeyword
-		{
-		$$ = ast.RowFormatDynamic
-		}
-	| rowFormatKeyword EqOpt fixedKeyword
-		{
-		$$ = ast.RowFormatFixed
-		}
-	| rowFormatKeyword EqOpt compressedKeyword
-		{
-		$$ = ast.RowFormatCompressed
-		}
-	| rowFormatKeyword EqOpt redundantKeyword
-		{
-		$$ = ast.RowFormatRedundant
-		}
-	| rowFormatKeyword EqOpt compactKeyword
-		{
-		$$ = ast.RowFormatCompact
-		}
-	| rowFormatKeyword EqOpt tokudbDefaultKeyword
-		{
-		$$ = ast.TokuDBRowFormatDefault
-		}
-	| rowFormatKeyword EqOpt tokudbFastKeyword
-		{
-		$$ = ast.TokuDBRowFormatFast
-		}
-	| rowFormatKeyword EqOpt tokudbSmallKeyword
-		{
-		$$ = ast.TokuDBRowFormatSmall
-		}
-	| rowFormatKeyword EqOpt tokudbZlibKeyword
-		{
-		$$ = ast.TokuDBRowFormatZlib
-		}
-	| rowFormatKeyword EqOpt tokudbQuicklzKeyword
-		{
-		$$ = ast.TokuDBRowFormatQuickLZ
-		}
-	| rowFormatKeyword EqOpt tokudbLzmaKeyword
-		{
-		$$ = ast.TokuDBRowFormatLzma
-		}
-	| rowFormatKeyword EqOpt tokudbSnappyKeyword
-		{
-		$$ = ast.TokuDBRowFormatSnappy
-		}
-	| rowFormatKeyword EqOpt tokudbUncompressedKeyword
-		{
-		$$ = ast.TokuDBRowFormatUncompressed
-		}
-	;
-
-TableOpt:
+OptTable:
 	/* EMPTY */
+
 		{
 
 		}
@@ -14753,7 +14724,7 @@ TableLockList:
 // Kill Statement
 // See https://dev.mysql.com/doc/refman/5.7/en/kill.html
 KillStmt:
-	killKeyword KillTargetOpt Expression
+	killKeyword OptKillTarget Expr
 		{
 
 		var query bool = $2.(bool)
@@ -14780,8 +14751,9 @@ KillStmt:
 		}
 	;
 
-KillTargetOpt:
-	/* EMPTY */ %prec emptyPrecedence
+OptKillTarget:
+	/* EMPTY */
+	%prec emptyPrecedence
 		{
 		$$ = false
 		}
@@ -14904,7 +14876,7 @@ ReplicaControlStmt:
 		$$.SetSpan(yyVAL.span)
 		}
 	/* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/start-replica */
-	| startKeyword allKeyword slavesKeyword ReplicaThreadOpt
+	| startKeyword allKeyword slavesKeyword OptReplicaThread
 		{
 
 		var start bool = true
@@ -14932,7 +14904,7 @@ ReplicaControlStmt:
 		$$.SetSpan(yyVAL.span)
 		}
 	/* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/start-replica */
-	| startKeyword allKeyword replicasKeyword ReplicaThreadOpt
+	| startKeyword allKeyword replicasKeyword OptReplicaThread
 		{
 
 		var start bool = true
@@ -14960,7 +14932,7 @@ ReplicaControlStmt:
 		$$.SetSpan(yyVAL.span)
 		}
 	/* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/stop-replica */
-	| stopKeyword allKeyword slavesKeyword ReplicaThreadOpt
+	| stopKeyword allKeyword slavesKeyword OptReplicaThread
 		{
 
 		var start bool = false
@@ -14988,7 +14960,7 @@ ReplicaControlStmt:
 		$$.SetSpan(yyVAL.span)
 		}
 	/* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/stop-replica */
-	| stopKeyword allKeyword replicasKeyword ReplicaThreadOpt
+	| stopKeyword allKeyword replicasKeyword OptReplicaThread
 		{
 
 		var start bool = false
@@ -15020,28 +14992,18 @@ ReplicaControlStmt:
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
 /* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/start-replica */
 ReplicaStartSuffix:
-	ReplicationLiteralMode ReplicaConnectionNameOpt ReplicaThreadOpt ReplicaStartTailOpt
-		{
-		name := $2.(*ast.ReplicaSuffix)
-		suffix := $4.(*ast.ReplicaSuffix)
-		suffix.Threads = $3.([]string)
-		suffix.ConnectionName = name.ConnectionName
-		suffix.HasConnectionName = name.HasConnectionName
-		if err := validateReplicaStart(suffix); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = suffix
-		}
+	ReplicationLiteralMode OptReplicaConnectionName OptReplicaThread OptReplicaStartTail
+		{ if !finishReplicaStartSuffix(yylex, $2, $4, $3, &$$) { return 1 } }
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaStartTailOpt:
+OptReplicaStartTail:
 	/* EMPTY */
+
 		{
 		$$ = &ast.ReplicaSuffix{}
 		}
-	| ReplicaUntil ReplicaConnectionOptionsOpt ReplicaChannelOpt
+	| ReplicaUntil OptReplicaConnectionOptions OptReplicaChannel
 		{
 		suffix := $1.(*ast.ReplicaSuffix)
 		channel := $3.(*ast.ReplicaSuffix)
@@ -15050,7 +15012,7 @@ ReplicaStartTailOpt:
 		suffix.HasChannel = channel.HasChannel
 		$$ = suffix
 		}
-	| ReplicaConnectionOptions ReplicaChannelOpt
+	| ReplicaConnectionOptions OptReplicaChannel
 		{
 		suffix := $2.(*ast.ReplicaSuffix)
 		suffix.ConnectionOptions = $1.([]*ast.ReplicationOption)
@@ -15058,7 +15020,7 @@ ReplicaStartTailOpt:
 		}
 	/* MariaDB places FOR CHANNEL before UNTIL.
    https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/start-replica */
-	| ReplicaChannel ReplicaUntilOpt
+	| ReplicaChannel OptReplicaUntil
 		{
 		channel := $1.(*ast.ReplicaSuffix)
 		suffix := $2.(*ast.ReplicaSuffix)
@@ -15072,24 +15034,14 @@ ReplicaStartTailOpt:
 /* https://dev.mysql.com/doc/refman/8.4/en/stop-replica.html */
 /* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/stop-replica */
 ReplicaStopSuffix:
-	ReplicaConnectionNameOpt ReplicaThreadOpt ReplicaChannelOpt
-		{
-		name := $1.(*ast.ReplicaSuffix)
-		suffix := $3.(*ast.ReplicaSuffix)
-		suffix.Threads = $2.([]string)
-		suffix.ConnectionName = name.ConnectionName
-		suffix.HasConnectionName = name.HasConnectionName
-		if suffix.HasConnectionName && suffix.HasChannel {
-			yyAppendErr(yylex, yyErrorf(yylex, "Connection name and FOR CHANNEL cannot be specified together"))
-			return 1
-		}
-		$$ = suffix
-		}
+	OptReplicaConnectionName OptReplicaThread OptReplicaChannel
+		{ if !finishReplicaStopSuffix(yylex, $1, $3, $2, &$$) { return 1 } }
 	;
 
 /* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/change-master-to */
-ReplicaConnectionNameOpt:
+OptReplicaConnectionName:
 	/* EMPTY */
+
 		{
 		$$ = &ast.ReplicaSuffix{}
 		}
@@ -15104,8 +15056,9 @@ ReplicaConnectionNameOpt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaThreadOpt:
+OptReplicaThread:
 	/* EMPTY */
+
 		{
 		$$ = []string{}
 		}
@@ -15137,8 +15090,9 @@ ReplicaThread:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaUntilOpt:
+OptReplicaUntil:
 	/* EMPTY */
+
 		{
 		$$ = &ast.ReplicaSuffix{}
 		}
@@ -15148,18 +15102,8 @@ ReplicaUntilOpt:
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
 /* https://dev.mysql.com/doc/refman/8.0/en/start-replica.html */
 ReplicaUntil:
-	untilKeyword ReplicaUntilFileOptions
-		{
-
-		options := $2.([]*ast.ReplicationOption)
-		if err := validateReplicaUntilFiles(options); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		suffix := &ast.ReplicaSuffix{}
-		suffix.UntilOptions = options
-		$$ = suffix
-		}
+	untilKeyword ReplicaUntilFileOptionList
+		{ if !buildReplicaUntil(yylex, $2, &$$) { return 1 } }
 	| untilKeyword sqlBeforeGtidsKeyword equalToken stringLiteralToken
 		{
 
@@ -15219,20 +15163,21 @@ ReplicaUntil:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaUntilFileOptions:
+ReplicaUntilFileOptionList:
 	ReplicationFileOption
 		{
 		$$ = []*ast.ReplicationOption{$1.(*ast.ReplicationOption)}
 		}
-	| ReplicaUntilFileOptions ',' ReplicationFileOption
+	| ReplicaUntilFileOptionList ',' ReplicationFileOption
 		{
 		$$ = append($1.([]*ast.ReplicationOption), $3.(*ast.ReplicationOption))
 		}
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaConnectionOptionsOpt:
+OptReplicaConnectionOptions:
 	/* EMPTY */
+
 		{
 		$$ = []*ast.ReplicationOption(nil)
 		}
@@ -15241,7 +15186,7 @@ ReplicaConnectionOptionsOpt:
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
 ReplicaConnectionOptions:
-	userKeyword equalToken stringLiteralToken ReplicaPasswordOpt ReplicaDefaultAuthOpt ReplicaPluginDirOpt
+	userKeyword equalToken stringLiteralToken OptReplicaPassword OptReplicaDefaultAuth OptReplicaPluginDir
 		{
 
 		var name lex.Ident = syntaxIdent(yylex, $1, yyS[yypt-5].span)
@@ -15258,7 +15203,7 @@ ReplicaConnectionOptions:
 		options = append(options, $5.([]*ast.ReplicationOption)...)
 		$$ = append(options, $6.([]*ast.ReplicationOption)...)
 		}
-	| passwordKeyword equalToken stringLiteralToken ReplicaDefaultAuthOpt ReplicaPluginDirOpt
+	| passwordKeyword equalToken stringLiteralToken OptReplicaDefaultAuth OptReplicaPluginDir
 		{
 
 		var name lex.Ident = syntaxIdent(yylex, $1, yyS[yypt-4].span)
@@ -15274,7 +15219,7 @@ ReplicaConnectionOptions:
 		options = append(options, $4.([]*ast.ReplicationOption)...)
 		$$ = append(options, $5.([]*ast.ReplicationOption)...)
 		}
-	| defaultAuthKeyword equalToken stringLiteralToken ReplicaPluginDirOpt
+	| defaultAuthKeyword equalToken stringLiteralToken OptReplicaPluginDir
 		{
 
 		var name lex.Ident = syntaxIdent(yylex, $1, yyS[yypt-3].span)
@@ -15305,8 +15250,9 @@ ReplicaConnectionOptions:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaPasswordOpt:
+OptReplicaPassword:
 	/* EMPTY */
+
 		{
 		$$ = []*ast.ReplicationOption(nil)
 		}
@@ -15327,8 +15273,9 @@ ReplicaPasswordOpt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaDefaultAuthOpt:
+OptReplicaDefaultAuth:
 	/* EMPTY */
+
 		{
 		$$ = []*ast.ReplicationOption(nil)
 		}
@@ -15349,8 +15296,9 @@ ReplicaDefaultAuthOpt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaPluginDirOpt:
+OptReplicaPluginDir:
 	/* EMPTY */
+
 		{
 		$$ = []*ast.ReplicationOption(nil)
 		}
@@ -15371,8 +15319,9 @@ ReplicaPluginDirOpt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/start-replica.html */
-ReplicaChannelOpt:
+OptReplicaChannel:
 	/* EMPTY */
+
 		{
 		$$ = &ast.ReplicaSuffix{}
 		}
@@ -15392,8 +15341,9 @@ ReplicaChannel:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/reset-replica.html */
-ChannelOpt:
+OptChannel:
 	/* EMPTY */
+
 		{
 		$$ = &ast.ResetSuffix{}
 		}
@@ -15410,44 +15360,12 @@ ChannelOpt:
 /* https://dev.mysql.com/doc/refman/8.0/en/change-master-to.html */
 /* https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/replication-statements/change-master-to */
 ChangeMasterStmt:
-	changeKeyword masterKeyword ReplicationLiteralMode ReplicaConnectionNameOpt toKeyword ReplicationOptionList ReplicaChannelOpt
-		{
-
-		name := $4.(*ast.ReplicaSuffix)
-		channel := $7.(*ast.ReplicaSuffix)
-		stmt := &ast.ChangeMasterStmt{}
-		stmt.Options = $6.([]*ast.ReplicationOption)
-		stmt.ConnectionName = name.ConnectionName
-		stmt.HasConnectionName = name.HasConnectionName
-		stmt.Channel = channel.Channel
-		stmt.HasChannel = channel.HasChannel
-
-		if err := validateChangeMaster(stmt); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
+	changeKeyword masterKeyword ReplicationLiteralMode OptReplicaConnectionName toKeyword ReplicationOptionList OptReplicaChannel
+		{ if !buildChangeMaster(yylex, $4, $7, $6, yyVAL.span, &$$) { return 1 } }
 	/* https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html */ /* MySQL 8.0 also accepts MASTER_* aliases with this spelling.
    https://dev.mysql.com/doc/refman/8.0/en/change-replication-source-to.html */
-	| changeKeyword replicationKeyword sourceKeyword ReplicationLiteralMode toKeyword ReplicationOptionList ReplicaChannelOpt
-		{
-
-		channel := $7.(*ast.ReplicaSuffix)
-		stmt := &ast.ChangeMasterStmt{}
-		stmt.Replica = true
-		stmt.Options = $6.([]*ast.ReplicationOption)
-		stmt.Channel = channel.Channel
-		stmt.HasChannel = channel.HasChannel
-
-		if err := validateChangeMaster(stmt); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
+	| changeKeyword replicationKeyword sourceKeyword ReplicationLiteralMode toKeyword ReplicationOptionList OptReplicaChannel
+		{ if !buildChangeSource(yylex, $7, $6, yyVAL.span, &$$) { return 1 } }
 	;
 
 /* Integer replication options convert token text using my_strtoll10 rather than
@@ -15456,8 +15374,9 @@ ChangeMasterStmt:
    https://github.com/mysql/mysql-server/blob/8.4/sql/sql_yacc.yy
    https://github.com/MariaDB/server/blob/12.3/sql/sql_yacc.yy */
 ReplicationLiteralMode:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		yylex.(*scanner).replicationNumbers = true
 		$$ = nil
 		}
@@ -15571,7 +15490,7 @@ ReplicationOption:
 
 		$$.(*ast.ReplicationOption).SetSpan(yyVAL.span)
 		}
-	| ReplicationIDListOptionName equalToken '(' ReplicationIDListOpt ')'
+	| ReplicationIDListOptionName equalToken '(' OptReplicationIDList ')'
 		{
 
 		var name lex.Ident = syntaxIdent(yylex, $1, yyS[yypt-4].span)
@@ -15878,33 +15797,15 @@ ReplicationBoolValue:
 /* https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html */
 ReplicationBinaryValue:
 	ReplicationUnsignedValue
-		{
-		if !replicationBinaryValue($1) {
-			yyAppendErr(yylex, yyErrorf(yylex, "Replication boolean option only accepts 0 or 1"))
-			return 1
-		}
-		$$ = $1
-		}
+		{ if !buildReplicationBoolean(yylex, $1, &$$) { return 1 } }
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html */
 ReplicationStrictBinaryValue:
 	NUM
-		{
-		if getUint64FromNUM($1) > 1 {
-			yyAppendErr(yylex, yyErrorf(yylex, "Replication boolean option only accepts integer 0 or 1"))
-			return 1
-		}
-		$$ = numericLiteral(yylex, $1, yyS[yypt].span)
-		}
+		{ if !buildStrictNumericReplicationBoolean(yylex, $1, yyS[yypt].span, &$$) { return 1 } }
 	| ReplicationHexNumber
-		{
-		if !replicationBinaryValue($1) {
-			yyAppendErr(yylex, yyErrorf(yylex, "Replication boolean option only accepts integer 0 or 1"))
-			return 1
-		}
-		$$ = $1
-		}
+		{ if !buildStrictReplicationBoolean(yylex, $1, &$$) { return 1 } }
 	;
 
 /* ulong_num/ulonglong_num convert unsigned numeric tokens using their integer prefix.
@@ -15957,19 +15858,13 @@ ReplicationUnsignedValue:
 /* https://dev.mysql.com/doc/refman/8.4/en/hexadecimal-literals.html */
 ReplicationHexNumber:
 	hexLiteralToken
-		{
-		value, err := replicationHexNumber($1, yyDollar[1].text, yyS[yypt].span)
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = value
-		}
+		{ if !buildReplicationHexNumber(yylex, $1, yyS[yypt].span, yyDollar[1].text, &$$) { return 1 } }
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html */
-ReplicationIDListOpt:
+OptReplicationIDList:
 	/* EMPTY */
+
 		{
 		$$ = []ast.ExprNode{}
 		}
@@ -16049,31 +15944,13 @@ ReplicationAssignGTIDValue:
 		$$.(*ast.ReplicationOptionValue).SetSpan(yyVAL.span)
 		}
 	| stringLiteralToken
-		{
-		if !validReplicationUUID($1) {
-			yyAppendErr(yylex, yyErrorf(yylex, "Invalid UUID for ASSIGN_GTIDS_TO_ANONYMOUS_TRANSACTIONS"))
-			return 1
-		}
-		$$ = stringLiteral(yylex, $1, yyS[yypt].span)
-		}
+		{ if !buildAssignGTIDUUID(yylex, $1, yyS[yypt].span, &$$) { return 1 } }
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/change-replication-source-to.html */
 ReplicationPrivilegeValue:
 	Username
-		{
-
-		user := $1.(*auth.UserIdentity)
-		if user.CurrentUser || user.Username == "" {
-			yyAppendErr(yylex, yyErrorf(yylex, "PRIVILEGE_CHECKS_USER requires a named account, not CURRENT_USER"))
-			return 1
-		}
-		replicationOptionValue := &ast.ReplicationOptionValue{}
-		replicationOptionValue.User = user
-		$$ = replicationOptionValue
-
-		$$.(*ast.ReplicationOptionValue).SetSpan(yyVAL.span)
-		}
+		{ if !buildReplicationPrivilege(yylex, $1, yyVAL.span, &$$) { return 1 } }
 	| nullKeyword
 		{
 		$$ = syntaxLiteral(yylex, pkast.LiteralNull, "null", yyS[yypt].span)
@@ -16217,13 +16094,13 @@ ResetStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| resetKeyword persistKeyword IfExistsOpt ResetPersistName
+	| resetKeyword persistKeyword OptIfExists ResetPersistName
 		{
 
 		stmt := &ast.ResetStmt{}
 		stmt.Tp = ast.ResetPersist
 		stmt.IfExists = $3.(bool)
-		stmt.PersistName = $4.(ast.QualifiedName)
+		stmt.PersistName = syntaxName($4.([]lex.Ident)...)
 		$$ = stmt
 
 		$$.SetSpan(yyVAL.span)
@@ -16264,7 +16141,7 @@ ResetOption:
 		$$.(*ast.ResetStmt).SetSpan(yyVAL.span)
 		}
 	/* https://dev.mysql.com/doc/refman/8.0/en/reset-slave.html */
-	| slaveKeyword ResetAllOpt ChannelOpt
+	| slaveKeyword OptResetAll OptChannel
 		{
 
 		channel := $3.(*ast.ResetSuffix)
@@ -16278,7 +16155,7 @@ ResetOption:
 		$$.(*ast.ResetStmt).SetSpan(yyVAL.span)
 		}
 	/* https://dev.mysql.com/doc/refman/8.0/en/reset-replica.html */
-	| replicaKeyword ResetAllOpt ChannelOpt
+	| replicaKeyword OptResetAll OptChannel
 		{
 
 		channel := $3.(*ast.ResetSuffix)
@@ -16325,8 +16202,9 @@ ResetOption:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.4/en/reset-replica.html */
-ResetAllOpt:
+OptResetAll:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -16340,15 +16218,15 @@ ResetAllOpt:
 ResetPersistName:
 	Identifier
 		{
-		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
+		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span)).Parts
 		}
 	| Identifier '.' Identifier
 		{
-		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span))
+		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span)).Parts
 		}
 	| defaultKeyword '.' Identifier
 		{
-		$$ = syntaxName(syntaxIdent(yylex, "default", yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span))
+		$$ = syntaxName(syntaxIdent(yylex, "default", yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span)).Parts
 		}
 	;
 
@@ -16382,13 +16260,13 @@ ShutdownStmt:
 
 /* https://dev.mysql.com/doc/refman/8.0/en/handler.html */
 HandlerStmt:
-	handlerKeyword TableName openKeyword HandlerAliasOpt
+	handlerKeyword TableName openKeyword OptHandlerAlias
 		{
 
 		stmt := &ast.HandlerStmt{}
 		stmt.Tp = ast.HandlerOpen
 		stmt.Table = $2.(*ast.TableName)
-		stmt.Alias = $4.(lex.Ident)
+		stmt.Alias = syntaxIdentFromParts(yylex, $4, yyS[yypt].nameSpan)
 		stmt.Index = lex.Ident{Span: loc.InvalidSpan()}
 		$$ = stmt
 
@@ -16413,7 +16291,7 @@ HandlerStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| handlerKeyword Identifier readKeyword HandlerDirection HandlerWhereOpt HandlerLimitOpt
+	| handlerKeyword Identifier readKeyword HandlerDirection OptHandlerWhere OptHandlerLimit
 		{
 
 		stmt := &ast.HandlerStmt{}
@@ -16436,7 +16314,7 @@ HandlerStmt:
 		stmt.SetSpan(yyVAL.span)
 		$$ = stmt
 		}
-	| handlerKeyword Identifier readKeyword Identifier HandlerRKeyFunction HandlerWhereOpt HandlerLimitOpt
+	| handlerKeyword Identifier readKeyword Identifier HandlerRKeyFunction OptHandlerWhere OptHandlerLimit
 		{
 
 		stmt := &ast.HandlerStmt{}
@@ -16460,7 +16338,7 @@ HandlerStmt:
 		stmt.SetSpan(yyVAL.span)
 		$$ = stmt
 		}
-	| handlerKeyword Identifier readKeyword Identifier HandlerRKeyMode '(' ExpressionList ')' HandlerWhereOpt HandlerLimitOpt
+	| handlerKeyword Identifier readKeyword Identifier HandlerRKeyMode '(' ExprList ')' OptHandlerWhere OptHandlerLimit
 		{
 
 		stmt := &ast.HandlerStmt{}
@@ -16488,18 +16366,19 @@ HandlerStmt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/handler.html */
-HandlerAliasOpt:
+OptHandlerAlias:
 	/* EMPTY */
+
 		{
-		$$ = lex.Ident{Span: loc.InvalidSpan()}
+		$$, yyVAL.nameSpan = "", loc.InvalidSpan()
 		}
 	| Identifier
 		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
 		}
 	| asKeyword Identifier
 		{
-		$$ = syntaxIdent(yylex, $2, yyS[yypt].span)
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $2, yyS[yypt].span)
 		}
 	;
 
@@ -16560,8 +16439,9 @@ HandlerRKeyMode:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/handler.html */
-HandlerLimitOpt:
+OptHandlerLimit:
 	/* EMPTY */
+
 		{
 		$$ = (*ast.Limit)(nil)
 		}
@@ -16597,12 +16477,13 @@ HandlerLimitOpt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/handler.html */
-HandlerWhereOpt:
+OptHandlerWhere:
 	/* EMPTY */
+
 		{
 		$$ = nil
 		}
-	| whereKeyword Expression
+	| whereKeyword Expr
 		{
 		$$ = $2
 		}
@@ -16621,7 +16502,7 @@ CacheIndexStmt:
 		$$ = stmt
 		}
 	/* https://dev.mysql.com/doc/refman/8.0/en/cache-index.html */
-	| cacheKeyword indexKeyword TableName AdminPartition CacheIndexListOpt inKeyword CacheIndexName
+	| cacheKeyword indexKeyword TableName AdminPartition OptCacheIndexList inKeyword CacheIndexName
 		{
 
 		table := $3.(*ast.TableName)
@@ -16657,7 +16538,7 @@ CacheIndexTableList:
 
 /* https://dev.mysql.com/doc/refman/8.0/en/cache-index.html */
 CacheIndexTable:
-	TableName CacheIndexListOpt
+	TableName OptCacheIndexList
 		{
 
 		entry := &ast.CacheIndexTable{}
@@ -16671,8 +16552,9 @@ CacheIndexTable:
 
 /* https://dev.mysql.com/doc/refman/8.0/en/cache-index.html */
 /* https://dev.mysql.com/doc/refman/8.0/en/load-index.html */
-CacheIndexListOpt:
+OptCacheIndexList:
 	/* EMPTY */
+
 		{
 		$$ = []lex.Ident(nil)
 		}
@@ -16735,7 +16617,7 @@ LoadIndexStmt:
 		$$.SetSpan(yyVAL.span)
 		}
 	/* https://dev.mysql.com/doc/refman/8.0/en/load-index.html */
-	| loadKeyword indexKeyword intoKeyword cacheKeyword TableName AdminPartition CacheIndexListOpt LoadIndexIgnoreLeavesOpt
+	| loadKeyword indexKeyword intoKeyword cacheKeyword TableName AdminPartition OptCacheIndexList OptLoadIndexIgnoreLeaves
 		{
 
 		table := $5.(*ast.TableName)
@@ -16771,7 +16653,7 @@ LoadIndexTableList:
 
 /* https://dev.mysql.com/doc/refman/8.0/en/load-index.html */
 LoadIndexTable:
-	TableName CacheIndexListOpt LoadIndexIgnoreLeavesOpt
+	TableName OptCacheIndexList OptLoadIndexIgnoreLeaves
 		{
 
 		entry := &ast.LoadIndexTable{}
@@ -16785,8 +16667,9 @@ LoadIndexTable:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/load-index.html */
-LoadIndexIgnoreLeavesOpt:
+OptLoadIndexIgnoreLeaves:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -16808,18 +16691,9 @@ LoadIndexNameList:
 		}
 	;
 
-/* https://dev.mysql.com/doc/refman/8.0/en/load-index.html */
-LoadIndexName:
-	Identifier
-	| primaryKeyword
-		{
-		$$ = "PRIMARY"
-		}
-	;
-
 /* https://dev.mysql.com/doc/refman/8.0/en/load-xml.html */
 LoadXMLStmt:
-	loadKeyword xmlKeyword LoadXMLPriorityOpt LocalOpt infileKeyword stringLiteralToken DuplicateOpt intoKeyword tableKeyword TableName PartitionNameListOpt FileCharsetClauseOpt LoadXMLRowTagOpt LoadXMLIgnoreLinesOpt ParenthesizedColumnNameOrUserVariableListOpt LoadDataSetSpecOpt
+	loadKeyword xmlKeyword OptLoadXMLPriority OptLocal infileKeyword stringLiteralToken OptDuplicate intoKeyword tableKeyword TableName OptPartitionNameList OptFileCharsetClause OptLoadXMLRowTag OptLoadXMLIgnoreLines OptParenthesizedColumnNameOrUserVariableList OptLoadDataSetSpec
 		{
 		stmt := $14.(*ast.LoadXMLStmt)
 		stmt.Priority = $3
@@ -16827,7 +16701,7 @@ LoadXMLStmt:
 		stmt.OnDuplicate = $7.(ast.OnDuplicateKeyHandlingType)
 		stmt.Table = $10.(*ast.TableName)
 		stmt.Table.PartitionNames = $11.([]lex.Ident)
-		stmt.Charset = charsetName($12.(lex.Ident))
+		stmt.Charset = charsetName(syntaxIdentFromParts(yylex, $12, yyS[yypt-4].nameSpan))
 		stmt.ColumnsAndUserVars = $15.([]*ast.ColumnNameOrUserVar)
 		if $16 != nil {
 			stmt.ColumnAssignments = $16.([]*ast.Assignment)
@@ -16845,8 +16719,9 @@ LoadXMLStmt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/load-xml.html */
-LoadXMLPriorityOpt:
+OptLoadXMLPriority:
 	/* EMPTY */
+
 		{
 		$$ = ""
 		}
@@ -16861,8 +16736,9 @@ LoadXMLPriorityOpt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/load-xml.html */
-LoadXMLIgnoreLinesOpt:
+OptLoadXMLIgnoreLines:
 	/* EMPTY */
+
 		{
 		$$ = &ast.LoadXMLStmt{}
 		}
@@ -16890,8 +16766,9 @@ LoadXMLIgnoreLinesOpt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/load-xml.html */
-LoadXMLRowTagOpt:
+OptLoadXMLRowTag:
 	/* EMPTY */
+
 		{
 		$$ = (*ast.LoadXMLTagInfo)(nil)
 		}
@@ -17060,7 +16937,7 @@ ComponentSetValue:
 
 /* https://dev.mysql.com/doc/refman/8.0/en/clone.html */
 CloneStmt:
-	cloneKeyword localKeyword dataKeyword directoryKeyword EqOpt stringLiteralToken
+	cloneKeyword localKeyword dataKeyword directoryKeyword OptEq stringLiteralToken
 		{
 
 		stmt := &ast.CloneStmt{}
@@ -17070,7 +16947,7 @@ CloneStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| cloneKeyword instanceKeyword fromKeyword Username ':' NUM identifiedKeyword byKeyword stringLiteralToken CloneSSLOpt
+	| cloneKeyword instanceKeyword fromKeyword Username ':' NUM identifiedKeyword byKeyword stringLiteralToken OptCloneSSL
 		{
 
 		stmt := &ast.CloneStmt{}
@@ -17082,7 +16959,7 @@ CloneStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| cloneKeyword instanceKeyword fromKeyword Username ':' NUM identifiedKeyword byKeyword stringLiteralToken dataKeyword directoryKeyword EqOpt stringLiteralToken CloneSSLOpt
+	| cloneKeyword instanceKeyword fromKeyword Username ':' NUM identifiedKeyword byKeyword stringLiteralToken dataKeyword directoryKeyword OptEq stringLiteralToken OptCloneSSL
 		{
 
 		stmt := &ast.CloneStmt{}
@@ -17098,8 +16975,9 @@ CloneStmt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/clone.html */
-CloneSSLOpt:
+OptCloneSSL:
 	/* EMPTY */
+
 		{
 		$$ = ""
 		}
@@ -17115,7 +16993,7 @@ CloneSSLOpt:
 
 /* https://dev.mysql.com/doc/refman/8.0/en/get-diagnostics.html */
 GetDiagnosticsStmt:
-	getKeyword DiagnosticsAreaOpt diagnosticsKeyword DiagnosticsInfo
+	getKeyword OptDiagnosticsArea diagnosticsKeyword DiagnosticsInfo
 		{
 		stmt := $4.(*ast.GetDiagnosticsStmt)
 		stmt.Stacked = $2.(bool)
@@ -17125,8 +17003,9 @@ GetDiagnosticsStmt:
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/get-diagnostics.html */
-DiagnosticsAreaOpt:
+OptDiagnosticsArea:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -17194,33 +17073,13 @@ DiagnosticsConditionItemList:
 /* https://dev.mysql.com/doc/refman/8.0/en/get-diagnostics.html */
 DiagnosticsStatementItem:
 	DiagnosticsTarget equalToken Identifier
-		{
-		diagnosticsItem := $1.(*ast.DiagnosticsItem)
-		name, ok := diagnosticsStatementItemName($3)
-		if !ok {
-			yyAppendErr(yylex, yyErrorf(yylex, "unknown diagnostics statement item '%s'", $3))
-			return 1
-		}
-		diagnosticsItem.Name = name
-		diagnosticsItem.SetSpan(yyVAL.span)
-		$$ = diagnosticsItem
-		}
+		{ if !buildStatementDiagnosticsItem(yylex, $1, $3, yyVAL.span, &$$) { return 1 } }
 	;
 
 /* https://dev.mysql.com/doc/refman/8.0/en/get-diagnostics.html */
 DiagnosticsConditionItem:
 	DiagnosticsTarget equalToken DiagnosticsConditionItemName
-		{
-		diagnosticsItem := $1.(*ast.DiagnosticsItem)
-		name, ok := diagnosticsConditionItemName($3)
-		if !ok {
-			yyAppendErr(yylex, yyErrorf(yylex, "unknown diagnostics condition item '%s'", $3))
-			return 1
-		}
-		diagnosticsItem.Name = name
-		diagnosticsItem.SetSpan(yyVAL.span)
-		$$ = diagnosticsItem
-		}
+		{ if !buildConditionDiagnosticsItem(yylex, $1, $3, yyVAL.span, &$$) { return 1 } }
 	;
 
 /* https://mariadb.com/docs/server/reference/sql-statements/programmatic-compound-statements/programmatic-compound-statements-diagnostics/get-diagnostics */
@@ -17263,8 +17122,9 @@ DiagnosticsTarget:
 		}
 	;
 
-FullOpt:
+OptFull:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -17274,14 +17134,15 @@ FullOpt:
 		}
 	;
 
-ShowDatabaseNameOpt:
+OptShowDatabaseName:
 	/* EMPTY */
+
 		{
-		$$ = lex.Ident{Span: loc.InvalidSpan()}
+		$$, yyVAL.nameSpan = "", loc.InvalidSpan()
 		}
 	| FromOrIn DBName
 		{
-		$$ = syntaxIdent(yylex, $2.(string), yyS[yypt].span)
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $2.(string), yyS[yypt].span)
 		}
 	;
 
@@ -17294,7 +17155,7 @@ ShowTableTarget:
 
 // https://dev.mysql.com/doc/refman/5.7/en/flush.html
 FlushStmt:
-	flushKeyword NoWriteToBinLogAliasOpt FlushOption
+	flushKeyword OptNoWriteToBinLogAlias FlushOption
 		{
 		stmt := $3.(*ast.FlushStmt)
 		stmt.NoWriteToBinLog = $2.(bool)
@@ -17322,7 +17183,7 @@ FlushOption:
 
 		$$.(ast.Node).SetSpan(yyVAL.span)
 		}
-	| TableOrTables TableNameListOpt WithReadLockOpt
+	| TableOrTables OptTableNameList OptWithReadLock
 		{
 
 		stmt := &ast.FlushStmt{}
@@ -17335,8 +17196,9 @@ FlushOption:
 		}
 	;
 
-NoWriteToBinLogAliasOpt:
+OptNoWriteToBinLogAlias:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -17350,1202 +17212,15 @@ NoWriteToBinLogAliasOpt:
 		}
 	;
 
-TableNameListOpt:
-	%prec emptyPrecedence
-		{
-		$$ = []*ast.TableName{}
-		}
-	| TableNameList
-		{
-		$$ = $1
-		}
-	;
-
-WithReadLockOpt:
+OptWithReadLock:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
 	| withKeyword readKeyword lockKeyword
 		{
 		$$ = true
-		}
-	;
-
-SpStmtOpt:
-		{
-		/* EMPTY */
-		$$ = (ast.StmtNode)(nil)
-		}
-	| SpStmt
-		{
-		$$ = $1
-		}
-	;
-
-SpStmt:
-	SpBeginStmt
-	| SpIfStmt
-	| SpCaseStmt
-	| SpWhileStmt
-	| SpRepeatStmt
-	| SpLoopStmt
-	| SpForStmt
-	| SpLeaveStmt
-	| SpIterateStmt
-	| SpDeclareStmt
-	| SpOpenStmt
-	| SpCloseStmt
-	| SpFetchStmt
-	| SpSignalStmt
-	| SpResignalStmt
-	| SpStartTransactionStmt
-	| AlterTableStmt
-	| AlterDatabaseStmt
-	| AlterUserStmt
-	| AlterFunctionStmt
-	| AlterProcedureStmt
-	| AlterEventStmt
-	| AlterViewStmt
-	| AnalyzeTableStmt
-	| BinlogStmt
-	| CommitStmt
-	| CallStmt
-	| DeallocateStmt
-	| DeleteStmt
-	| ExecuteStmt
-	| ExplainStmt
-	| CreateDatabaseStmt
-	| CreateIndexStmt
-	| CreateTableStmt
-	| CreateFunctionStmt
-	| CreateProcedureStmt
-	| CreateTriggerStmt
-	| CreateEventStmt
-	| CreateViewStmt
-	| CreateUserStmt
-	| CreateRoleStmt
-	| DoStmt
-	| DropDatabaseStmt
-	| DropIndexStmt
-	| DropTableStmt
-	| DropViewStmt
-	| DropFunctionStmt
-	| DropProcedureStmt
-	| DropTriggerStmt
-	| DropEventStmt
-	| DropUserStmt
-	| DropRoleStmt
-	| FlushStmt
-	| GrantStmt
-	| GrantRoleStmt
-	| InsertStmt
-	| KillStmt
-	| LoadDataStmt
-	| ChangeMasterStmt
-	| ReplicaControlStmt
-	| ResetStmt
-	| ShutdownStmt
-	| HandlerStmt
-	| CacheIndexStmt
-	| LoadIndexStmt
-	| LoadXMLStmt
-	| RenameUserStmt
-	| ImportTableStmt
-	| InstallPluginStmt
-	| UninstallPluginStmt
-	| InstallComponentStmt
-	| UninstallComponentStmt
-	| CloneStmt
-	| GetDiagnosticsStmt
-	| PrepareStmt
-	| RollbackStmt
-	| SavepointStmt
-	| ReleaseSavepointStmt
-	| ValuesStmt
-	| ValuesSetOprStmt
-	| TableStmt
-	| WithSelectStmt
-	| WithUpdateStmt
-	| WithDeleteStmt
-	| CreateSequenceStmt
-	| DropSequenceStmt
-	| XAStmt
-	| RenameTableStmt
-	| ReplaceStmt
-	| RevokeStmt
-	| RevokeRoleStmt
-	| SelectStmt
-	| SetOprStmt
-	| SetStmt
-	| SetStatementStmt
-	| SetRoleStmt
-	| SetDefaultRoleStmt
-	| ShowStmt
-	| TruncateTableStmt
-	| UpdateStmt
-	| UseStmt
-	| UnlockTablesStmt
-	| LockTablesStmt
-	| ReturnStmt
-	| PurgeStmt
-	;
-
-SpStmtListOpt:
-		{
-		/* EMPTY */
-		$$ = []ast.StmtNode{}
-		}
-	| SpStmtList
-		{
-		$$ = $1
-		}
-	;
-
-SpStmtList:
-	SpStmt ';'
-		{
-		$$ = []ast.StmtNode{$1.(ast.StmtNode)}
-		}
-	| SpStmtList SpStmt ';'
-		{
-		$$ = append($1.([]ast.StmtNode), $2.(ast.StmtNode))
-		}
-	;
-
-SpLabelPrefixOpt:
-		{
-		/* EMPTY */
-		$$ = lex.Ident{Span: loc.InvalidSpan()}
-		}
-	| SpLabelName ':'
-		{
-		$$ = $1
-		}
-	;
-
-SpLabelName:
-	identifierToken
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| accountKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| alwaysKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| backupKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| closeKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| formatKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| invisibleKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| openKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| optionsKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| removeKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| roleKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| queryKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| namesKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| passwordKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| securityKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| serverKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| sonameKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| upgradeKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| visibleKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| wrapperKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	;
-
-SpLabelSuffixOpt:
-		{
-		/* EMPTY */
-		$$ = lex.Ident{Span: loc.InvalidSpan()}
-		}
-	| SpLabelName
-		{
-		$$ = $1
-		}
-	;
-
-SpAtomicOpt:
-		{
-		/* EMPTY */
-		$$ = false
-		}
-	| notKeyword atomicKeyword
-		{
-		$$ = true
-		}
-	;
-
-SpBeginStmt:
-	SpLabelPrefixOpt beginKeyword SpAtomicOpt SpStmtListOpt endKeyword SpLabelSuffixOpt
-		{
-
-		if $6.(lex.Ident).Present() && $1.(lex.Ident).Present() && $6.(lex.Ident).Name != $1.(lex.Ident).Name {
-			yyAppendErr(yylex, yyErrorf(yylex, "the end label '%s' does not match the begin label '%s'", $6.(lex.Ident).Name, $1.(lex.Ident).Name))
-			return 1
-		}
-		stmt := &ast.BeginEndStmt{}
-		stmt.NotAtomic = $3.(bool)
-		stmt.List = $4.([]ast.StmtNode)
-
-		stmt.Label = $1.(lex.Ident)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-SpIfStmt:
-	ifKeyword Expression thenKeyword SpStmtListOpt SpElseIfClauseListOpt SpElseOpt endKeyword ifKeyword
-		{
-
-		conditions := make([]*ast.IfClause, 0, 1+len($5.([]*ast.IfClause)))
-		first := &ast.IfClause{}
-		first.Condition = $2.(ast.ExprNode)
-		first.List = $4.([]ast.StmtNode)
-
-		first.SetSpan(loc.Cover(yyS[yypt-7].span, loc.Cover(yyS[yypt-5].span, yyS[yypt-4].span)))
-		conditions = append(conditions, first)
-		conditions = append(conditions, $5.([]*ast.IfClause)...)
-		stmt := &ast.IfStmt{}
-		stmt.Conditions = conditions
-		stmt.ElseList = $6.([]ast.StmtNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpElseIfClauseListOpt:
-		{
-		/* EMPTY */
-		$$ = []*ast.IfClause(nil)
-		}
-	| SpElseIfClauseListOpt elseifKeyword Expression thenKeyword SpStmtListOpt
-		{
-
-		clause := &ast.IfClause{}
-		clause.Condition = $3.(ast.ExprNode)
-		clause.List = $5.([]ast.StmtNode)
-		clause.ElseIf = true
-
-		clause.SetSpan(loc.Cover(yyS[yypt-3].span, loc.Cover(yyS[yypt-1].span, yyS[yypt].span)))
-		$$ = append($1.([]*ast.IfClause), clause)
-		}
-	;
-
-SpElseOpt:
-		{
-		/* EMPTY */
-		$$ = []ast.StmtNode(nil)
-		}
-	| elseKeyword SpStmtListOpt
-		{
-		$$ = $2
-		}
-	;
-
-SpCaseStmt:
-	caseKeyword ExpressionOpt SpWhenClauseList SpCaseElseOpt endKeyword caseKeyword
-		{
-
-		stmt := &ast.CaseStmt{}
-		stmt.Whens = $3.([]*ast.CaseWhenClause)
-		stmt.ElseList = $4.([]ast.StmtNode)
-
-		if v, ok := $2.(ast.ExprNode); ok {
-			stmt.Value = v
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-SpWhenClauseList:
-	SpWhenClause
-		{
-		$$ = []*ast.CaseWhenClause{$1.(*ast.CaseWhenClause)}
-		}
-	| SpWhenClauseList SpWhenClause
-		{
-		$$ = append($1.([]*ast.CaseWhenClause), $2.(*ast.CaseWhenClause))
-		}
-	;
-
-SpWhenClause:
-	whenKeyword Expression thenKeyword SpStmtListOpt
-		{
-
-		caseWhenClause := &ast.CaseWhenClause{}
-		caseWhenClause.Expr = $2.(ast.ExprNode)
-		caseWhenClause.List = $4.([]ast.StmtNode)
-		$$ = caseWhenClause
-
-		$$.(*ast.CaseWhenClause).SetSpan(yyVAL.span)
-		}
-	;
-
-SpCaseElseOpt:
-		{
-		/* EMPTY */
-		$$ = []ast.StmtNode(nil)
-		}
-	| elseKeyword SpStmtListOpt
-		{
-		$$ = $2
-		}
-	;
-
-SpWhileStmt:
-	SpLabelPrefixOpt whileKeyword Expression doKeyword SpStmtListOpt endKeyword whileKeyword SpLabelSuffixOpt
-		{
-
-		if $8.(lex.Ident).Present() && $1.(lex.Ident).Present() && $8.(lex.Ident).Name != $1.(lex.Ident).Name {
-			yyAppendErr(yylex, yyErrorf(yylex, "the end label '%s' does not match the begin label '%s'", $8.(lex.Ident).Name, $1.(lex.Ident).Name))
-			return 1
-		}
-		stmt := &ast.WhileStmt{}
-		stmt.Label = $1.(lex.Ident)
-		stmt.Condition = $3.(ast.ExprNode)
-		stmt.List = $5.([]ast.StmtNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpRepeatStmt:
-	SpLabelPrefixOpt repeatKeyword SpStmtListOpt untilKeyword Expression endKeyword repeatKeyword SpLabelSuffixOpt
-		{
-
-		if $8.(lex.Ident).Present() && $1.(lex.Ident).Present() && $8.(lex.Ident).Name != $1.(lex.Ident).Name {
-			yyAppendErr(yylex, yyErrorf(yylex, "the end label '%s' does not match the begin label '%s'", $8.(lex.Ident).Name, $1.(lex.Ident).Name))
-			return 1
-		}
-		stmt := &ast.RepeatStmt{}
-		stmt.Label = $1.(lex.Ident)
-		stmt.Condition = $5.(ast.ExprNode)
-		stmt.List = $3.([]ast.StmtNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpLoopStmt:
-	SpLabelPrefixOpt loopKeyword SpStmtListOpt endKeyword loopKeyword SpLabelSuffixOpt
-		{
-
-		if $6.(lex.Ident).Present() && $1.(lex.Ident).Present() && $6.(lex.Ident).Name != $1.(lex.Ident).Name {
-			yyAppendErr(yylex, yyErrorf(yylex, "the end label '%s' does not match the begin label '%s'", $6.(lex.Ident).Name, $1.(lex.Ident).Name))
-			return 1
-		}
-		stmt := &ast.LoopStmt{}
-		stmt.Label = $1.(lex.Ident)
-		stmt.List = $3.([]ast.StmtNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpForStmt:
-	SpLabelPrefixOpt SpForBody SpLabelSuffixOpt
-		{
-		if $3.(lex.Ident).Present() && $1.(lex.Ident).Present() && $3.(lex.Ident).Name != $1.(lex.Ident).Name {
-			yyAppendErr(yylex, yyErrorf(yylex, "the end label '%s' does not match the begin label '%s'", $3.(lex.Ident).Name, $1.(lex.Ident).Name))
-			return 1
-		}
-		stmt := $2.(*ast.ForStmt)
-		stmt.Label = $1.(lex.Ident)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	;
-
-TopLevelForStmt:
-	SpForBody
-	;
-
-SpForBody:
-	forKeyword identifierToken inKeyword Expression rangeDotsToken Expression doKeyword SpStmtListOpt endKeyword forKeyword
-		{
-
-		stmt := &ast.ForStmt{}
-		stmt.Variable = syntaxIdent(yylex, $2, yyS[yypt-8].span)
-		stmt.LowerBound = $4
-		stmt.UpperBound = $6
-		stmt.List = $8.([]ast.StmtNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| forKeyword identifierToken inKeyword '(' SelectStmt ')' doKeyword SpStmtListOpt endKeyword forKeyword
-		{
-
-		stmt := &ast.ForStmt{}
-		stmt.Variable = syntaxIdent(yylex, $2, yyS[yypt-8].span)
-		stmt.Query = $5.(ast.QueryNode)
-		stmt.List = $8.([]ast.StmtNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpLeaveStmt:
-	leaveKeyword SpLabelName
-		{
-
-		stmt := &ast.LeaveStmt{}
-		stmt.Label = $2.(lex.Ident)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpIterateStmt:
-	iterateKeyword SpLabelName
-		{
-
-		stmt := &ast.IterateStmt{}
-		stmt.Label = $2.(lex.Ident)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpOpenStmt:
-	openKeyword identifierToken
-		{
-
-		stmt := &ast.OpenStmt{}
-		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt].span)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpCloseStmt:
-	closeKeyword identifierToken
-		{
-
-		stmt := &ast.CloseStmt{}
-		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt].span)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpFetchStmt:
-	fetchKeyword Identifier intoKeyword SpLocalNameList
-		{
-
-		targets := $4.([]*ast.VariableTarget)
-		stmt := &ast.FetchStmt{}
-		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-2].span)
-		stmt.Targets = targets
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| fetchKeyword fromKeyword Identifier intoKeyword SpLocalNameList
-		{
-
-		targets := $5.([]*ast.VariableTarget)
-		stmt := &ast.FetchStmt{}
-		stmt.Name = syntaxIdent(yylex, $3, yyS[yypt-2].span)
-		stmt.HasFrom = true
-		stmt.Targets = targets
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| fetchKeyword nextKeyword fromKeyword Identifier intoKeyword SpLocalNameList
-		{
-
-		targets := $6.([]*ast.VariableTarget)
-		stmt := &ast.FetchStmt{}
-		stmt.Name = syntaxIdent(yylex, $4, yyS[yypt-2].span)
-		stmt.HasNext = true
-		stmt.HasFrom = true
-		stmt.Targets = targets
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpNameList:
-	SpName
-		{
-		$$ = []*ast.VariableTarget{$1.(*ast.VariableTarget)}
-		}
-	| SpNameList ',' SpName
-		{
-		$$ = append($1.([]*ast.VariableTarget), $3.(*ast.VariableTarget))
-		}
-	;
-
-SpName:
-	SpLocalName
-	| singleAtIdentifierToken
-		{
-		$$ = syntaxAtVariableTarget(yylex, $1, yyS[yypt].span)
-		}
-	;
-
-SpLocalName:
-	Identifier
-		{
-
-		var l yyLexer = yylex
-		var name string = $1
-		var tokenSpan loc.Span = yyS[yypt].span
-		var kind ast.VariableTargetKind = ast.VariableTargetLocal
-		var prefix ast.VariablePrefix = ast.VariablePrefixNone
-
-		variableTarget := &ast.VariableTarget{}
-		variableTarget.Name = syntaxName(syntaxIdent(l, name, tokenSpan))
-		variableTarget.Kind = kind
-		variableTarget.Prefix = prefix
-
-		variableTarget.SetSpan(tokenSpan)
-		$$ = (*ast.VariableTarget)(variableTarget)
-		}
-	| Identifier '.' Identifier
-		{
-
-		var l yyLexer = yylex
-		var left string = $1
-		var right string = $3
-		var resultSpan loc.Span = yyVAL.span
-		var rightSpan loc.Span = yyS[yypt].span
-		var kind ast.VariableTargetKind = ast.VariableTargetRowField
-
-		variableTarget := &ast.VariableTarget{}
-		variableTarget.Name = syntaxName(
-			syntaxIdent(l, left, loc.Span{Start: resultSpan.Start, End: rightSpan.Start - 1}),
-			syntaxIdent(l, right, rightSpan),
-		)
-		variableTarget.Kind = kind
-
-		variableTarget.SetSpan(resultSpan)
-		$$ = (*ast.VariableTarget)(variableTarget)
-		}
-	;
-
-SpLocalNameList:
-	Identifier
-		{
-
-		var l yyLexer = yylex
-		var name string = $1
-		var tokenSpan loc.Span = yyS[yypt].span
-		var kind ast.VariableTargetKind = ast.VariableTargetLocal
-		var prefix ast.VariablePrefix = ast.VariablePrefixNone
-
-		target := &ast.VariableTarget{}
-		target.Name = syntaxName(syntaxIdent(l, name, tokenSpan))
-		target.Kind = kind
-		target.Prefix = prefix
-
-		target.SetSpan(tokenSpan)
-		nested := (*ast.VariableTarget)(target)
-
-		$$ = []*ast.VariableTarget{nested}
-		}
-	| SpLocalNameList ',' Identifier
-		{
-
-		names := $1.([]*ast.VariableTarget)
-		var l yyLexer = yylex
-		var name string = $3
-		var tokenSpan loc.Span = yyS[yypt].span
-		var kind ast.VariableTargetKind = ast.VariableTargetLocal
-		var prefix ast.VariablePrefix = ast.VariablePrefixNone
-
-		variableTarget := &ast.VariableTarget{}
-		variableTarget.Name = syntaxName(syntaxIdent(l, name, tokenSpan))
-		variableTarget.Kind = kind
-		variableTarget.Prefix = prefix
-
-		variableTarget.SetSpan(tokenSpan)
-		target := (*ast.VariableTarget)(variableTarget)
-
-		$$ = append(names, target)
-		}
-	;
-
-SelectIntoOpt:
-	/* EMPTY */ %prec emptyPrecedence
-		{
-		$$ = nil
-		}
-	| SelectIntoClause
-	;
-
-SelectIntoClause:
-	intoKeyword SpNameList
-		{
-
-		targets := $2.([]*ast.VariableTarget)
-		intoClause := &ast.SelectIntoStatement{}
-		intoClause.Tp = ast.SelectIntoVarList
-		intoClause.Targets = targets
-		$$ = intoClause
-
-		$$.(*ast.SelectIntoStatement).SetSpan(yyVAL.span)
-		}
-	| intoKeyword outfileKeyword stringLiteralToken SelectIntoOutfileOptions
-		{
-		intoClause := $4.(*ast.SelectIntoStatement)
-		intoClause.FileName = $3
-		intoClause.SetSpan(yyVAL.span)
-		$$ = intoClause
-		}
-	| intoKeyword dumpfileKeyword stringLiteralToken
-		{
-
-		intoClause := &ast.SelectIntoStatement{}
-		intoClause.Tp = ast.SelectIntoDumpfile
-		intoClause.FileName = $3
-		$$ = intoClause
-
-		$$.(*ast.SelectIntoStatement).SetSpan(yyVAL.span)
-		}
-	;
-
-SelectIntoOutfileOptions:
-	FileCharsetClauseOpt FieldsOpt LinesOpt
-		{
-
-		intoClause := &ast.SelectIntoStatement{}
-		intoClause.Tp = ast.SelectIntoOutfile
-		intoClause.Charset = charsetName($1.(lex.Ident))
-		intoClause.Fields = $2.(*ast.FieldsClause)
-		intoClause.Lines = $3.(*ast.LinesClause)
-		$$ = intoClause
-		}
-	;
-
-SpDeclareStmt:
-	declareKeyword SpVarNameList Type SpDeclareDefaultOpt
-		{
-
-		stmt := &ast.DeclareStmt{}
-		stmt.Names = $2.([]lex.Ident)
-		stmt.Type = $3.(*ast.TypeName)
-
-		if $4 != nil {
-			stmt.Default = $4.(ast.ExprNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| declareKeyword SpVarNameList SpRowType SpDeclareDefaultOpt
-		{
-
-		stmt := &ast.DeclareStmt{}
-		stmt.Names = $2.([]lex.Ident)
-		stmt.RowType = $3.([]*ast.ColumnDef)
-
-		if $4 != nil {
-			stmt.Default = $4.(ast.ExprNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| declareKeyword SpVarNameList typeKeyword ofKeyword ColumnName SpDeclareDefaultOpt
-		{
-
-		stmt := &ast.DeclareStmt{}
-		stmt.Names = $2.([]lex.Ident)
-		stmt.TypeRef = namePointer($5.(ast.QualifiedName))
-
-		if $6 != nil {
-			stmt.Default = $6.(ast.ExprNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| declareKeyword SpVarNameList rowKeyword typeKeyword ofKeyword ColumnName SpDeclareDefaultOpt
-		{
-
-		stmt := &ast.DeclareStmt{}
-		stmt.Names = $2.([]lex.Ident)
-		stmt.TypeRef = namePointer($6.(ast.QualifiedName))
-		stmt.RowTypeRef = true
-
-		if $7 != nil {
-			stmt.Default = $7.(ast.ExprNode)
-		}
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
-		}
-	| declareKeyword identifierToken conditionKeyword forKeyword SpConditionValue
-		{
-
-		stmt := &ast.DeclareConditionStmt{}
-		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-3].span)
-		stmt.Condition = $5.(*ast.HandlerCondition)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| declareKeyword identifierToken cursorKeyword forKeyword SelectStmt
-		{
-
-		stmt := &ast.DeclareCursorStmt{}
-		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-3].span)
-		stmt.Select = $5.(ast.QueryNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| declareKeyword identifierToken cursorKeyword forKeyword ProcedureAnalyseStmt
-		{
-
-		stmt := &ast.DeclareCursorStmt{}
-		stmt.Name = syntaxIdent(yylex, $2, yyS[yypt-3].span)
-		stmt.Select = $5.(ast.QueryNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	| declareKeyword SpHandlerAction handlerKeyword forKeyword SpConditionValueList SpStmt
-		{
-
-		stmt := &ast.DeclareHandlerStmt{}
-		stmt.Action = $2.(ast.HandlerType)
-		stmt.Conditions = $5.([]*ast.HandlerCondition)
-		stmt.Stmt = $6.(ast.StmtNode)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpVarNameList:
-	SpVarName
-		{
-		$$ = []lex.Ident{$1.(lex.Ident)}
-		}
-	| SpVarNameList ',' SpVarName
-		{
-		$$ = append($1.([]lex.Ident), $3.(lex.Ident))
-		}
-	;
-
-SpVarName:
-	identifierToken
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| queryKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| namesKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| roleKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| passwordKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	| countKeyword
-		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
-		}
-	;
-
-SpRowType:
-	rowKeyword '(' SpRowFieldList ')'
-		{
-		$$ = $3
-		}
-	;
-
-SpRowFieldList:
-	SpRowField
-		{
-		$$ = []*ast.ColumnDef{$1.(*ast.ColumnDef)}
-		}
-	| SpRowFieldList ',' SpRowField
-		{
-		$$ = append($1.([]*ast.ColumnDef), $3.(*ast.ColumnDef))
-		}
-	;
-
-SpRowField:
-	Identifier Type
-		{
-
-		name := syntaxName(syntaxIdent(yylex, $1, yyS[yypt-1].span))
-		var qualifiedName ast.QualifiedName = name
-		var typ pkast.TypeNode = $2.(*ast.TypeName)
-		var options []*ast.ColumnOption = nil
-		var resultSpan loc.Span = yyVAL.span
-
-		column := &ast.ColumnDef{}
-		column.BaseColumnDef.Name = qualifiedName
-		column.BaseColumnDef.Type = typ
-		column.Options = options
-
-		column.SetSpan(resultSpan)
-		$$ = (*ast.ColumnDef)(column)
-		}
-	;
-
-SpDeclareDefaultOpt:
-		{
-		/* EMPTY */
-		$$ = (ast.ExprNode)(nil)
-		}
-	| defaultKeyword Expression
-		{
-		$$ = $2
-		}
-	;
-
-SpHandlerAction:
-	continueKeyword
-		{
-		$$ = ast.HandlerContinue
-		}
-	| exitKeyword
-		{
-		$$ = ast.HandlerExit
-		}
-	| undoKeyword
-		{
-		$$ = ast.HandlerUndo
-		}
-	;
-
-SpConditionValueList:
-	SpConditionValue
-		{
-		$$ = []*ast.HandlerCondition{$1.(*ast.HandlerCondition)}
-		}
-	| SpConditionValueList ',' SpConditionValue
-		{
-		$$ = append($1.([]*ast.HandlerCondition), $3.(*ast.HandlerCondition))
-		}
-	;
-
-SpConditionValue:
-	sqlStateKeyword valueKeyword stringLiteralToken
-		{
-
-		handlerCondition := &ast.HandlerCondition{}
-		handlerCondition.Type = ast.HandlerConditionSQLState
-		handlerCondition.SQLState = $3
-		$$ = handlerCondition
-		}
-	| sqlStateKeyword stringLiteralToken
-		{
-
-		handlerCondition := &ast.HandlerCondition{}
-		handlerCondition.Type = ast.HandlerConditionSQLState
-		handlerCondition.SQLState = $2
-		$$ = handlerCondition
-		}
-	| integerLiteralToken
-		{
-		$$ = ast.NewErrnoHandlerCondition($1)
-		}
-	| identifierToken
-		{
-
-		handlerCondition := &ast.HandlerCondition{}
-		handlerCondition.Type = ast.HandlerConditionName
-		handlerCondition.Value = syntaxIdent(yylex, $1, yyS[yypt].span)
-		$$ = handlerCondition
-		}
-	| sqlwarningKeyword
-		{
-
-		handlerCondition := &ast.HandlerCondition{}
-		handlerCondition.Type = ast.HandlerConditionSQLWarning
-		$$ = handlerCondition
-		}
-	| notKeyword foundKeyword
-		{
-
-		handlerCondition := &ast.HandlerCondition{}
-		handlerCondition.Type = ast.HandlerConditionNotFound
-		$$ = handlerCondition
-		}
-	| sqlexceptionKeyword
-		{
-
-		handlerCondition := &ast.HandlerCondition{}
-		handlerCondition.Type = ast.HandlerConditionSQLException
-		$$ = handlerCondition
-		}
-	;
-
-SpConditionValueOpt:
-		{
-		/* EMPTY */
-		$$ = (*ast.HandlerCondition)(nil)
-		}
-	| SpConditionValue
-		{
-		$$ = $1
-		}
-	;
-
-SpSignalInfoItemListOpt:
-		{
-		/* EMPTY */
-		$$ = []*ast.SignalInfoItem(nil)
-		}
-	| setKeyword SpSignalInfoItemList
-		{
-		$$ = $2
-		}
-	;
-
-SpSignalInfoItemList:
-	SpSignalInfoItem
-		{
-		$$ = []*ast.SignalInfoItem{$1.(*ast.SignalInfoItem)}
-		}
-	| SpSignalInfoItemList ',' SpSignalInfoItem
-		{
-		$$ = append($1.([]*ast.SignalInfoItem), $3.(*ast.SignalInfoItem))
-		}
-	;
-
-SpSignalInfoItem:
-	identifierToken equalToken Expression
-		{
-
-		signalInfoItem := &ast.SignalInfoItem{}
-		signalInfoItem.Name = syntaxIdent(yylex, $1, yyS[yypt-2].span)
-		signalInfoItem.Value = $3.(ast.ExprNode)
-		$$ = signalInfoItem
-		}
-	;
-
-SpSignalStmt:
-	signalKeyword SpConditionValue SpSignalInfoItemListOpt
-		{
-
-		stmt := &ast.SignalStmt{}
-		stmt.Condition = $2.(*ast.HandlerCondition)
-		stmt.InfoItems = $3.([]*ast.SignalInfoItem)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpResignalStmt:
-	resignalKeyword SpConditionValueOpt SpSignalInfoItemListOpt
-		{
-
-		stmt := &ast.ResignalStmt{}
-		stmt.Condition = $2.(*ast.HandlerCondition)
-		stmt.InfoItems = $3.([]*ast.SignalInfoItem)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-SpStartTransactionStmt:
-	startKeyword transactionKeyword
-		{
-		$$ = &ast.BeginStmt{}
-		$$.SetSpan(yyVAL.span)
-		}
-	| startKeyword transactionKeyword withKeyword consistentKeyword snapshotKeyword
-		{
-		$$ = &ast.BeginStmt{}
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-// A nonempty tail avoids ambiguity with ordinary parenthesized expressions.
-ParenQueryTail:
-	OrderByClause SelectLimitOpt SelectLockOpt SelectIntoOpt
-		{
-		limit, _ := $2.(*ast.Limit)
-		tail := parenQueryTailShape{OrderBy: $1.(*ast.OrderByClause), Limit: limit}
-		if $3 != nil {
-			tail.Lock = $3.(*ast.SelectLockInfo)
-		}
-		if $4 != nil {
-			tail.Into = $4.(*ast.SelectIntoStatement)
-		}
-		$$ = tail
-		}
-	| OrderByClause SelectLimitOpt SelectIntoClause SelectLockOpt
-		{
-		limit, _ := $2.(*ast.Limit)
-		tail := parenQueryTailShape{OrderBy: $1.(*ast.OrderByClause), Limit: limit, Into: $3.(*ast.SelectIntoStatement)}
-		if $4 != nil {
-			tail.Lock = $4.(*ast.SelectLockInfo)
-		}
-		$$ = tail
-		}
-	| SetOprLimit SelectLockOpt SelectIntoOpt
-		{
-		tail := parenQueryTailShape{Limit: $1.(*ast.Limit)}
-		if $2 != nil {
-			tail.Lock = $2.(*ast.SelectLockInfo)
-		}
-		if $3 != nil {
-			tail.Into = $3.(*ast.SelectIntoStatement)
-		}
-		$$ = tail
-		}
-	| SetOprLimit SelectIntoClause SelectLockOpt
-		{
-		tail := parenQueryTailShape{Limit: $1.(*ast.Limit), Into: $2.(*ast.SelectIntoStatement)}
-		if $3 != nil {
-			tail.Lock = $3.(*ast.SelectLockInfo)
-		}
-		$$ = tail
-		}
-	| SelectLockClause SelectIntoOpt
-		{
-		tail := parenQueryTailShape{Lock: $1.(*ast.SelectLockInfo)}
-		if $2 != nil {
-			tail.Into = $2.(*ast.SelectIntoStatement)
-		}
-		$$ = tail
-		}
-	| SelectIntoClause SelectLockOpt
-		{
-		tail := parenQueryTailShape{Into: $1.(*ast.SelectIntoStatement)}
-		if $2 != nil {
-			tail.Lock = $2.(*ast.SelectLockInfo)
-		}
-		$$ = tail
-		}
-	;
-
-ParenthesizedQueryStmt:
-	SubSelect %prec '('
-		{
-		$$ = $1.(*ast.SubqueryExpr).Query.(ast.StmtNode)
-		}
-	| SubSelect ParenQueryTail %prec '('
-		{
-
-		var sourceQuery ast.QueryNode = $1.(*ast.SubqueryExpr).Query
-		var tail parenQueryTailShape = $2.(parenQueryTailShape)
-
-		queryTail := &ast.QueryTailStmt{}
-		queryTail.BaseQueryTailStmt.Query = sourceQuery
-		queryTail.BaseQueryTailStmt.Tail = tail.pagination()
-		queryTail.BaseQueryTailStmt.Parenthesized = true
-		queryTail.Into = tail.Into
-
-		if tail.Lock != nil {
-			queryTail.LockTp = tail.Lock.Type
-			queryTail.LockedTables = tail.Lock.Tables
-			queryTail.LockWaitPolicy = tail.Lock.WaitPolicy
-		}
-		queryTailStmt := (*ast.QueryTailStmt)(queryTail)
-
-		queryTailStmt.SetSpan(yyVAL.span)
-		$$ = queryTailStmt
-		}
-	;
-
-ProcedureAnalyseStmt:
-	SelectStmt ProcedureAnalyseClause SelectLockOpt
-		{
-		stmt := $1.(ast.StmtNode)
-		if err := attachProcedureAnalyse(stmt, $2.(*ast.ProcedureAnalyseClause), $3); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = stmt
-		}
-	| SetOprStmt ProcedureAnalyseClause SelectLockOpt
-		{
-		stmt := $1.(ast.StmtNode)
-		if err := attachProcedureAnalyse(stmt, $2.(*ast.ProcedureAnalyseClause), $3); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = stmt
-		}
-	| ParenthesizedQueryStmt ProcedureAnalyseClause SelectLockOpt
-		{
-		stmt := $1.(ast.StmtNode)
-		if err := attachProcedureAnalyse(stmt, $2.(*ast.ProcedureAnalyseClause), $3); err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
-			return 1
-		}
-		$$ = stmt
 		}
 	;
 
@@ -18561,7 +17236,7 @@ CallStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| callKeyword RoutineName '(' ExpressionListOpt ')'
+	| callKeyword RoutineName '(' OptExprList ')'
 		{
 
 		stmt := &ast.CallStmt{}
@@ -18573,25 +17248,10 @@ CallStmt:
 		}
 	;
 
-EqOpt:
-	/* EMPTY */
-		{
-
-		}
-	| equalToken
-	;
-
-EmptyStmt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	;
-
 // Do statement
 // See https://dev.mysql.com/doc/refman/5.7/en/do.html
 DoStmt:
-	doKeyword ExpressionList
+	doKeyword ExprList
 		{
 
 		stmt := &ast.DoStmt{}
@@ -18602,580 +17262,8 @@ DoStmt:
 		}
 	;
 
-AlterFunctionStmt:
-	alterKeyword functionKeyword TableName RoutineCharacteristicListOpt
-		{
-
-		if !$4.(*ast.RoutineCharacteristics).HasAny() {
-			yyAppendErr(yylex, yyErrorf(yylex, "at least one routine characteristic is required"))
-			return 1
-		}
-		stmt := &ast.AlterFunctionStmt{}
-		stmt.Name = $3.(*ast.TableName)
-		stmt.Characteristics = $4.(*ast.RoutineCharacteristics)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-AlterProcedureStmt:
-	alterKeyword procedureKeyword TableName RoutineCharacteristicListOpt
-		{
-
-		if !$4.(*ast.RoutineCharacteristics).HasAny() {
-			yyAppendErr(yylex, yyErrorf(yylex, "at least one routine characteristic is required"))
-			return 1
-		}
-		stmt := &ast.AlterProcedureStmt{}
-		stmt.Name = $3.(*ast.TableName)
-		stmt.Characteristics = $4.(*ast.RoutineCharacteristics)
-		$$ = stmt
-
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-CreateTriggerStmt:
-	createKeyword OrReplaceOpt ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt triggerKeyword IfNotExistsOpt TableName TriggerTime TriggerEvent TriggerUpdateColumnsOpt onKeyword TableName forKeyword eachKeyword rowKeyword TriggerOrderOpt SpStmtOpt
-		{
-
-		if $3.(*model.ViewAlgorithm) != nil || $5.(*model.ViewSecurity) != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "ALGORITHM and SQL SECURITY are not valid for a trigger"))
-			return 1
-		}
-		body, _ := $18.(ast.StmtNode)
-		if body == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "a trigger body is required"))
-			return 1
-		}
-		stmt := &ast.CreateTriggerStmt{}
-		stmt.OrReplace = $2.(bool)
-		stmt.Definer = $4.(*auth.UserIdentity)
-		stmt.IfNotExists = $7.(bool)
-		stmt.Name = $8.(*ast.TableName)
-		stmt.Time = $9.(string)
-		stmt.Event = $10.(string)
-		stmt.Table = $13.(*ast.TableName)
-		stmt.Body = body
-
-		if cols := $11.([]ast.QualifiedName); cols != nil {
-			if stmt.Event != "UPDATE" {
-				yyAppendErr(yylex, yyErrorf(yylex, "UPDATE OF clause is only valid for UPDATE triggers"))
-				return 1
-			}
-			stmt.UpdateColumns = cols
-		}
-		if order := $17.([]interface{}); order != nil {
-			stmt.Order = order[0].(string)
-			stmt.OtherTriggerName = order[1].(lex.Ident)
-		}
-		$$ = stmt
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-CreateEventStmt:
-	createKeyword OrReplaceOpt ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt eventKeyword IfNotExistsOpt TableName EventSchedule EventOnCompletionOpt EventStatusOpt EventCommentOpt doKeyword SpStmtOpt
-		{
-
-		if $3.(*model.ViewAlgorithm) != nil || $5.(*model.ViewSecurity) != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "ALGORITHM and SQL SECURITY are not valid for an event"))
-			return 1
-		}
-		body, _ := $14.(ast.StmtNode)
-		if body == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "an event body is required"))
-			return 1
-		}
-		stmt := &ast.CreateEventStmt{}
-		stmt.Definer = $4.(*auth.UserIdentity)
-		stmt.IfNotExists = $7.(bool)
-		stmt.Name = $8.(*ast.TableName)
-		stmt.Schedule = $9.(*ast.EventSchedule)
-		stmt.Status = $11.(ast.EventStatus)
-		stmt.Body = body
-
-		if preserve := $10.(*bool); preserve != nil {
-			stmt.OnCompletion = true
-			stmt.Preserve = *preserve
-		}
-		if comment := $12.(*string); comment != nil {
-			stmt.Comment = *comment
-			stmt.CommentSpecified = true
-		}
-		$$ = stmt
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-AlterEventStmt:
-	alterKeyword ViewAlgorithmOpt DefinerClauseOpt ViewSQLSecurityOpt eventKeyword TableName AlterEventClausesOpt EventDoOpt
-		{
-		if $2.(*model.ViewAlgorithm) != nil || $4.(*model.ViewSecurity) != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "ALGORITHM and SQL SECURITY are not valid for an event"))
-			return 1
-		}
-		stmt := $7.(*ast.AlterEventStmt)
-		stmt.Definer = $3.(*auth.UserIdentity)
-		stmt.Name = $6.(*ast.TableName)
-		if body, ok := $8.(ast.StmtNode); ok && body != nil {
-			stmt.Body = body
-		}
-		if stmt.Schedule == nil && !stmt.OnCompletion && stmt.Status == ast.EventStatusDefault &&
-			!stmt.CommentSpecified && stmt.RenameName == nil && stmt.Body == nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "ALTER EVENT requires at least one clause"))
-			return 1
-		}
-		$$ = stmt
-		$$.SetSpan(yyVAL.span)
-		}
-	;
-
-AlterEventClause:
-	EventSchedule
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.Schedule = $1.(*ast.EventSchedule)
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| onKeyword completionKeyword preserveKeyword
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.OnCompletion = true
-		stmt.Preserve = true
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| onKeyword completionKeyword notKeyword preserveKeyword
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.OnCompletion = true
-		stmt.Preserve = false
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| enableKeyword
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.Status = ast.EventStatusEnable
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| disableKeyword %prec emptyPrecedence
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.Status = ast.EventStatusDisable
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| disableKeyword onKeyword slaveKeyword
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.Status = ast.EventStatusDisableOnSlave
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| commentKeyword stringLiteralToken
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.Comment = $2
-		stmt.CommentSpecified = true
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| renameKeyword toKeyword TableName
-		{
-
-		stmt := &ast.AlterEventStmt{}
-		stmt.RenameName = $3.(*ast.TableName)
-		$$ = stmt
-
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	;
-
-AlterEventClausesOpt:
-		{
-		/* EMPTY */
-		$$ = &ast.AlterEventStmt{}
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	| AlterEventClausesOpt AlterEventClause
-		{
-		stmt := $1.(*ast.AlterEventStmt)
-		clause := $2.(*ast.AlterEventStmt)
-		if clause.Schedule != nil {
-			stmt.Schedule = clause.Schedule
-		}
-		if clause.OnCompletion {
-			stmt.OnCompletion = true
-			stmt.Preserve = clause.Preserve
-		}
-		if clause.Status != ast.EventStatusDefault {
-			stmt.Status = clause.Status
-		}
-		if clause.CommentSpecified {
-			stmt.Comment = clause.Comment
-			stmt.CommentSpecified = true
-		}
-		if clause.RenameName != nil {
-			stmt.RenameName = clause.RenameName
-		}
-		$$ = stmt
-		$$.(ast.Node).SetSpan(yyVAL.span)
-		}
-	;
-
-EventDoOpt:
-		{
-		/* EMPTY */
-		$$ = (ast.StmtNode)(nil)
-		}
-	| doKeyword SpStmtOpt
-		{
-		$$ = $2.(ast.StmtNode)
-		}
-	;
-
-FuncParams:
-	'(' ')'
-		{
-		$$ = []*ast.FuncParam{}
-		}
-	| '(' FuncParamList ')'
-		{
-		$$ = $2.([]*ast.FuncParam)
-		}
-	;
-
-FuncParamList:
-	FuncParam
-		{
-		$$ = []*ast.FuncParam{$1.(*ast.FuncParam)}
-		}
-	| FuncParamList ',' FuncParam
-		{
-		$$ = append($1.([]*ast.FuncParam), $3.(*ast.FuncParam))
-		}
-	;
-
-FuncParam:
-	Identifier Type
-		{
-
-		param := &ast.FuncParam{}
-		param.Name = syntaxIdent(yylex, $1, yyS[yypt-1].span)
-		param.Type = $2.(*ast.TypeName)
-		param.Dir = ast.FuncParamDirIn
-		$$ = param
-		}
-	| inKeyword Identifier Type
-		{
-
-		param := &ast.FuncParam{}
-		param.Name = syntaxIdent(yylex, $2, yyS[yypt-1].span)
-		param.Type = $3.(*ast.TypeName)
-		param.Dir = ast.FuncParamDirIn
-		$$ = param
-		}
-	| outKeyword Identifier Type
-		{
-
-		param := &ast.FuncParam{}
-		param.Name = syntaxIdent(yylex, $2, yyS[yypt-1].span)
-		param.Type = $3.(*ast.TypeName)
-		param.Dir = ast.FuncParamDirOut
-		$$ = param
-		}
-	| inoutKeyword Identifier Type
-		{
-
-		param := &ast.FuncParam{}
-		param.Name = syntaxIdent(yylex, $2, yyS[yypt-1].span)
-		param.Type = $3.(*ast.TypeName)
-		param.Dir = ast.FuncParamDirInOut
-		$$ = param
-		}
-	;
-
-RoutineCharacteristicListOpt:
-		{
-		/* EMPTY */
-		$$ = &ast.RoutineCharacteristics{}
-		}
-	| RoutineCharacteristicListOpt RoutineCharacteristic
-		{
-		characteristics := $1.(*ast.RoutineCharacteristics)
-		characteristic := $2.(*ast.RoutineCharacteristics)
-		if characteristic.LanguageSpecified {
-			characteristics.Language = characteristic.Language
-			characteristics.LanguageSpecified = true
-		}
-		if characteristic.DeterministicSpecified {
-			characteristics.Deterministic = characteristic.Deterministic
-			characteristics.DeterministicSpecified = true
-		}
-		if characteristic.DataAccessSpecified {
-			characteristics.DataAccess = characteristic.DataAccess
-			characteristics.DataAccessSpecified = true
-		}
-		if characteristic.SecuritySpecified {
-			characteristics.Security = characteristic.Security
-			characteristics.SecuritySpecified = true
-		}
-		if characteristic.CommentSpecified {
-			characteristics.Comment = characteristic.Comment
-			characteristics.CommentSpecified = true
-		}
-		$$ = characteristics
-		}
-	;
-
-RoutineCharacteristic:
-	languageKeyword sqlKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.Language = "SQL"
-		characteristics.LanguageSpecified = true
-		$$ = characteristics
-		}
-	| deterministicKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.Deterministic = true
-		characteristics.DeterministicSpecified = true
-		$$ = characteristics
-		}
-	| notKeyword deterministicKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.Deterministic = false
-		characteristics.DeterministicSpecified = true
-		$$ = characteristics
-		}
-	| containsKeyword sqlKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.DataAccess = ast.RoutineDataAccessContainsSQL
-		characteristics.DataAccessSpecified = true
-		$$ = characteristics
-		}
-	| noKeyword sqlKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.DataAccess = ast.RoutineDataAccessNoSQL
-		characteristics.DataAccessSpecified = true
-		$$ = characteristics
-		}
-	| readsKeyword sqlKeyword dataKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.DataAccess = ast.RoutineDataAccessReadsSQLData
-		characteristics.DataAccessSpecified = true
-		$$ = characteristics
-		}
-	| modifiesKeyword sqlKeyword dataKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.DataAccess = ast.RoutineDataAccessModifiesSQLData
-		characteristics.DataAccessSpecified = true
-		$$ = characteristics
-		}
-	| sqlKeyword securityKeyword definerKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.Security = model.SecurityDefiner
-		characteristics.SecuritySpecified = true
-		$$ = characteristics
-		}
-	| sqlKeyword securityKeyword invokerKeyword
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.Security = model.SecurityInvoker
-		characteristics.SecuritySpecified = true
-		$$ = characteristics
-		}
-	| commentKeyword stringLiteralToken
-		{
-
-		characteristics := &ast.RoutineCharacteristics{}
-		characteristics.Comment = $2
-		characteristics.CommentSpecified = true
-		$$ = characteristics
-		}
-	;
-
-TriggerTime:
-	beforeKeyword
-		{
-		$$ = "BEFORE"
-		}
-	| afterKeyword
-		{
-		$$ = "AFTER"
-		}
-	;
-
-TriggerEvent:
-	insertKeyword
-		{
-		$$ = "INSERT"
-		}
-	| updateKeyword
-		{
-		$$ = "UPDATE"
-		}
-	| deleteKeyword
-		{
-		$$ = "DELETE"
-		}
-	;
-
-TriggerUpdateColumnsOpt:
-		{
-		/* EMPTY */
-		$$ = ([]ast.QualifiedName)(nil)
-		}
-	| ofKeyword ColumnNameList
-		{
-		$$ = $2.([]ast.QualifiedName)
-		}
-	;
-
-TriggerOrderOpt:
-		{
-		/* EMPTY */
-		$$ = ([]interface{})(nil)
-		}
-	| followsKeyword Identifier
-		{
-		$$ = []interface{}{"FOLLOWS", syntaxIdent(yylex, $2, yyS[yypt].span)}
-		}
-	| precedesKeyword Identifier
-		{
-		$$ = []interface{}{"PRECEDES", syntaxIdent(yylex, $2, yyS[yypt].span)}
-		}
-	;
-
-EventSchedule:
-	onKeyword scheduleKeyword atKeyword Expression
-		{
-
-		schedule := &ast.EventSchedule{}
-		schedule.At = $4.(ast.ExprNode)
-		$$ = schedule
-		}
-	| onKeyword scheduleKeyword everyKeyword Expression TimeUnit EventStartsOpt EventEndsOpt
-		{
-
-		starts, _ := $6.(ast.ExprNode)
-		ends, _ := $7.(ast.ExprNode)
-		schedule := &ast.EventSchedule{}
-		schedule.Every = $4.(ast.ExprNode)
-		schedule.Interval = $5
-		schedule.Starts = starts
-		schedule.Ends = ends
-		$$ = schedule
-		}
-	;
-
-EventStartsOpt:
-		{
-		/* EMPTY */
-		$$ = (ast.ExprNode)(nil)
-		}
-	| startsKeyword Expression
-		{
-		$$ = $2.(ast.ExprNode)
-		}
-	;
-
-EventEndsOpt:
-		{
-		/* EMPTY */
-		$$ = (ast.ExprNode)(nil)
-		}
-	| endsKeyword Expression
-		{
-		$$ = $2.(ast.ExprNode)
-		}
-	;
-
-EventStatusOpt:
-		{
-		/* EMPTY */
-		$$ = ast.EventStatusDefault
-		}
-	| enableKeyword
-		{
-		$$ = ast.EventStatusEnable
-		}
-	| disableKeyword
-		{
-		$$ = ast.EventStatusDisable
-		}
-	| disableKeyword onKeyword slaveKeyword
-		{
-		$$ = ast.EventStatusDisableOnSlave
-		}
-	;
-
-EventOnCompletionOpt:
-		{
-		/* EMPTY */
-		$$ = (*bool)(nil)
-		}
-	| onKeyword completionKeyword preserveKeyword
-		{
-		b := true
-		$$ = &b
-		}
-	| onKeyword completionKeyword notKeyword preserveKeyword
-		{
-		b := false
-		$$ = &b
-		}
-	;
-
-EventCommentOpt:
-		{
-		/* EMPTY */
-		$$ = (*string)(nil)
-		}
-	| commentKeyword stringLiteralToken
-		{
-		s := $2
-		$$ = &s
-		}
-	;
-
 CreateTablespaceStmt:
-	createKeyword UndoOpt tablespaceKeyword Identifier TablespaceOptionListOpt
+	createKeyword OptUndo tablespaceKeyword Identifier OptTablespaceOptionList
 		{
 
 		stmt := &ast.CreateTablespaceStmt{}
@@ -19189,7 +17277,7 @@ CreateTablespaceStmt:
 	;
 
 DropServerStmt:
-	dropKeyword serverKeyword IfExistsOpt Identifier
+	dropKeyword serverKeyword OptIfExists Identifier
 		{
 
 		stmt := &ast.DropServerStmt{}
@@ -19201,9 +17289,10 @@ DropServerStmt:
 		}
 	;
 
-ServerOptionListOpt:
+OptServerOptionList:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = []*ast.ServerOption{}
 		}
 	| optionsKeyword '(' ServerOptionList ')'
@@ -19248,7 +17337,7 @@ ServerOptionName:
 	;
 
 DropTablespaceStmt:
-	dropKeyword UndoOpt tablespaceKeyword Identifier
+	dropKeyword OptUndo tablespaceKeyword Identifier
 		{
 
 		stmt := &ast.DropTablespaceStmt{}
@@ -19258,7 +17347,7 @@ DropTablespaceStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| dropKeyword UndoOpt tablespaceKeyword Identifier TablespaceOption
+	| dropKeyword OptUndo tablespaceKeyword Identifier TablespaceOption
 		{
 
 		stmt := &ast.DropTablespaceStmt{}
@@ -19271,12 +17360,13 @@ DropTablespaceStmt:
 		}
 	;
 
-TablespaceOptionListOpt:
+OptTablespaceOptionList:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = []*ast.TablespaceOption{}
 		}
-	| TablespaceOptionListOpt TablespaceOption
+	| OptTablespaceOptionList TablespaceOption
 		{
 		$$ = append($1.([]*ast.TablespaceOption), $2.(*ast.TablespaceOption))
 		}
@@ -19294,7 +17384,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| fileBlockSizeKeyword EqOpt LengthNum
+	| fileBlockSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19305,7 +17395,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| extentSizeKeyword EqOpt LengthNum
+	| extentSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19316,7 +17406,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| initialSizeKeyword EqOpt LengthNum
+	| initialSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19327,7 +17417,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| autoextendSizeKeyword EqOpt LengthNum
+	| autoextendSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19338,7 +17428,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| maxSizeKeyword EqOpt LengthNum
+	| maxSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19349,7 +17439,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| nodegroupKeyword EqOpt LengthNum
+	| nodegroupKeyword OptEq LengthNum
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19380,7 +17470,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| commentKeyword EqOpt stringLiteralToken
+	| commentKeyword OptEq stringLiteralToken
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19391,7 +17481,7 @@ TablespaceOption:
 
 		$$.(*ast.TablespaceOption).SetSpan(yyVAL.span)
 		}
-	| engineKeyword EqOpt Identifier
+	| engineKeyword OptEq Identifier
 		{
 
 		option := &ast.TablespaceOption{}
@@ -19404,7 +17494,7 @@ TablespaceOption:
 	;
 
 CreateServerStmt:
-	createKeyword serverKeyword Identifier foreignKeyword dataKeyword wrapperKeyword stringLiteralToken ServerOptionListOpt
+	createKeyword serverKeyword Identifier foreignKeyword dataKeyword wrapperKeyword stringLiteralToken OptServerOptionList
 		{
 
 		stmt := &ast.CreateServerStmt{}
@@ -19418,7 +17508,7 @@ CreateServerStmt:
 	;
 
 AlterServerStmt:
-	alterKeyword serverKeyword Identifier ServerOptionListOpt
+	alterKeyword serverKeyword Identifier OptServerOptionList
 		{
 
 		stmt := &ast.AlterServerStmt{}
@@ -19431,7 +17521,7 @@ AlterServerStmt:
 	;
 
 AlterTablespaceStmt:
-	alterKeyword UndoOpt tablespaceKeyword Identifier TablespaceOptionListOpt
+	alterKeyword OptUndo tablespaceKeyword Identifier OptTablespaceOptionList
 		{
 
 		stmt := &ast.AlterTablespaceStmt{}
@@ -19443,7 +17533,7 @@ AlterTablespaceStmt:
 
 		$$.SetSpan(yyVAL.span)
 		}
-	| alterKeyword UndoOpt tablespaceKeyword Identifier renameKeyword toKeyword Identifier
+	| alterKeyword OptUndo tablespaceKeyword Identifier renameKeyword toKeyword Identifier
 		{
 
 		stmt := &ast.AlterTablespaceStmt{}
@@ -19459,16 +17549,17 @@ AlterTablespaceStmt:
 ResourceGroupType:
 	Identifier
 		{
-		$$ = syntaxIdent(yylex, $1, yyS[yypt].span)
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
 		}
 	;
 
-VCPUListOpt:
+OptVCPUList:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = []*ast.ResourceGroupVCPU{}
 		}
-	| vcpuKeyword EqOpt VCPUList
+	| vcpuKeyword OptEq VCPUList
 		{
 		$$ = $3.([]*ast.ResourceGroupVCPU)
 		}
@@ -19508,24 +17599,19 @@ ResourceGroupVCPU:
 		}
 	;
 
-ThreadPriorityOpt:
+OptThreadPriority:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = (*int)(nil)
 		}
-	| threadPriorityKeyword EqOpt integerLiteralToken
-		{
-		v, err := strconv.Atoi(strconv.FormatUint(getUint64FromNUM($3), 10))
-		if err != nil {
-			yyAppendErr(yylex, yyErrorf(yylex, "thread priority is out of range"))
-			return 1
-		}
-		$$ = &v
-		}
+	| threadPriorityKeyword OptEq integerLiteralToken
+		{ if !parseThreadPriority(yylex, $3, &$$) { return 1 } }
 	;
 
-ResourceGroupStateOpt:
+OptResourceGroupState:
 	/* EMPTY */
+
 		{
 		$$ = ast.ResourceGroupStateNone
 		}
@@ -19540,7 +17626,7 @@ ResourceGroupStateOpt:
 	;
 
 CreateResourceGroupStmt:
-	createKeyword resourceKeyword groupKeyword Identifier typeKeyword EqOpt ResourceGroupType VCPUListOpt ThreadPriorityOpt ResourceGroupStateOpt
+	createKeyword resourceKeyword groupKeyword Identifier typeKeyword OptEq ResourceGroupType OptVCPUList OptThreadPriority OptResourceGroupState
 		{
 
 		var tp *int
@@ -19549,7 +17635,7 @@ CreateResourceGroupStmt:
 		}
 		stmt := &ast.CreateResourceGroupStmt{}
 		stmt.Name = syntaxIdent(yylex, $4, yyS[yypt-6].span)
-		stmt.Type = $7.(lex.Ident)
+		stmt.Type = syntaxIdentFromParts(yylex, $7, yyS[yypt-3].nameSpan)
 		stmt.VCPU = $8.([]*ast.ResourceGroupVCPU)
 		stmt.ThreadPriority = tp
 		stmt.State = $10.(int)
@@ -19560,7 +17646,7 @@ CreateResourceGroupStmt:
 	;
 
 AlterResourceGroupStmt:
-	alterKeyword resourceKeyword groupKeyword Identifier VCPUListOpt ThreadPriorityOpt ResourceGroupStateOpt
+	alterKeyword resourceKeyword groupKeyword Identifier OptVCPUList OptThreadPriority OptResourceGroupState
 		{
 
 		var tp *int
@@ -19578,8 +17664,9 @@ AlterResourceGroupStmt:
 		}
 	;
 
-ForceOpt:
+OptForce:
 	/* EMPTY */
+
 		{
 		$$ = false
 		}
@@ -19590,7 +17677,7 @@ ForceOpt:
 	;
 
 DropResourceGroupStmt:
-	dropKeyword resourceKeyword groupKeyword Identifier ForceOpt
+	dropKeyword resourceKeyword groupKeyword Identifier OptForce
 		{
 
 		stmt := &ast.DropResourceGroupStmt{}
@@ -19602,19 +17689,20 @@ DropResourceGroupStmt:
 		}
 	;
 
-LogfileGroupOptionListOpt:
+OptLogfileGroupOptionList:
+	/* EMPTY */
 		{
-		/* EMPTY */
+
 		$$ = []*ast.LogfileGroupOption{}
 		}
-	| LogfileGroupOptionListOpt LogfileGroupOption
+	| OptLogfileGroupOptionList LogfileGroupOption
 		{
 		$$ = append($1.([]*ast.LogfileGroupOption), $2.(*ast.LogfileGroupOption))
 		}
 	;
 
 LogfileGroupOption:
-	initialSizeKeyword EqOpt LengthNum
+	initialSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.LogfileGroupOption{}
@@ -19625,7 +17713,7 @@ LogfileGroupOption:
 
 		$$.(*ast.LogfileGroupOption).SetSpan(yyVAL.span)
 		}
-	| undoBufferSizeKeyword EqOpt LengthNum
+	| undoBufferSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.LogfileGroupOption{}
@@ -19636,7 +17724,7 @@ LogfileGroupOption:
 
 		$$.(*ast.LogfileGroupOption).SetSpan(yyVAL.span)
 		}
-	| redoBufferSizeKeyword EqOpt LengthNum
+	| redoBufferSizeKeyword OptEq LengthNum
 		{
 
 		option := &ast.LogfileGroupOption{}
@@ -19647,7 +17735,7 @@ LogfileGroupOption:
 
 		$$.(*ast.LogfileGroupOption).SetSpan(yyVAL.span)
 		}
-	| nodegroupKeyword EqOpt LengthNum
+	| nodegroupKeyword OptEq LengthNum
 		{
 
 		option := &ast.LogfileGroupOption{}
@@ -19668,7 +17756,7 @@ LogfileGroupOption:
 
 		$$.(*ast.LogfileGroupOption).SetSpan(yyVAL.span)
 		}
-	| commentKeyword EqOpt stringLiteralToken
+	| commentKeyword OptEq stringLiteralToken
 		{
 
 		option := &ast.LogfileGroupOption{}
@@ -19679,7 +17767,7 @@ LogfileGroupOption:
 
 		$$.(*ast.LogfileGroupOption).SetSpan(yyVAL.span)
 		}
-	| engineKeyword EqOpt Identifier
+	| engineKeyword OptEq Identifier
 		{
 
 		option := &ast.LogfileGroupOption{}
@@ -19692,7 +17780,7 @@ LogfileGroupOption:
 	;
 
 CreateLogfileGroupStmt:
-	createKeyword logfileKeyword groupKeyword Identifier addKeyword undofileKeyword stringLiteralToken LogfileGroupOptionListOpt
+	createKeyword logfileKeyword groupKeyword Identifier addKeyword undofileKeyword stringLiteralToken OptLogfileGroupOptionList
 		{
 
 		stmt := &ast.CreateLogfileGroupStmt{}
@@ -19706,7 +17794,7 @@ CreateLogfileGroupStmt:
 	;
 
 AlterLogfileGroupStmt:
-	alterKeyword logfileKeyword groupKeyword Identifier addKeyword undofileKeyword stringLiteralToken LogfileGroupOptionListOpt
+	alterKeyword logfileKeyword groupKeyword Identifier addKeyword undofileKeyword stringLiteralToken OptLogfileGroupOptionList
 		{
 
 		stmt := &ast.AlterLogfileGroupStmt{}
@@ -19720,7 +17808,7 @@ AlterLogfileGroupStmt:
 	;
 
 DropLogfileGroupStmt:
-	dropKeyword logfileKeyword groupKeyword Identifier LogfileGroupOptionListOpt
+	dropKeyword logfileKeyword groupKeyword Identifier OptLogfileGroupOptionList
 		{
 
 		stmt := &ast.DropLogfileGroupStmt{}
@@ -19732,6 +17820,536 @@ DropLogfileGroupStmt:
 		}
 	;
 
+// Identifiers & Keyword Classes
+
+OptPartitionNameList:
+	/* EMPTY */
+
+		{
+		$$ = []lex.Ident{}
+		}
+	| partitionKeyword '(' PartitionNameList ')'
+		{
+		$$ = $3
+		}
+	;
+
+StringName:
+	stringLiteralToken
+		{
+		$$ = $1
+		}
+	| Identifier
+		{
+		$$ = $1
+		}
+	;
+
+ColumnName:
+	Identifier
+		{
+		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span)).Parts
+		}
+	| windowKeyword
+		{
+		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span)).Parts
+		}
+	| rankKeyword
+		{
+		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span)).Parts
+		}
+	| Identifier '.' Identifier
+		{
+		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span)).Parts
+		}
+	| Identifier '.' Identifier '.' Identifier
+		{
+		$$ = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-4].span), syntaxIdent(yylex, $3, yyS[yypt-2].span), syntaxIdent(yylex, $5, yyS[yypt].span)).Parts
+		}
+	;
+
+ColumnNameList:
+	ColumnName
+		{
+		$$ = []ast.QualifiedName{syntaxName($1.([]lex.Ident)...)}
+		}
+	| ColumnNameList ',' ColumnName
+		{
+		$$ = append($1.([]ast.QualifiedName), syntaxName($3.([]lex.Ident)...))
+		}
+	;
+
+OptColumnNameList:
+	/* EMPTY */
+
+		{
+		$$ = []ast.QualifiedName{}
+		}
+	| ColumnNameList
+		{
+		$$ = $1.([]ast.QualifiedName)
+		}
+	;
+
+ColumnList:
+	Identifier
+		{
+		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
+		}
+	| ColumnList ',' Identifier
+		{
+		$$ = append($1.([]lex.Ident), syntaxIdent(yylex, $3, yyS[yypt].span))
+		}
+	;
+
+PartitionNameList:
+	Identifier
+		{
+		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
+		}
+	| PartitionNameList ',' Identifier
+		{
+		$$ = append($1.([]lex.Ident), syntaxIdent(yylex, $3, yyS[yypt].span))
+		}
+	;
+
+Symbol:
+	Identifier
+		{
+		$$ = $1
+		}
+	;
+
+ViewName:
+	TableName
+		{
+		$$ = $1.(*ast.TableName)
+		}
+	;
+
+OptViewFieldList:
+	/* EMPTY */
+
+		{
+		$$ = nil
+		}
+	| '(' ColumnList ')'
+		{
+		$$ = $2.([]lex.Ident)
+		}
+	;
+
+OptParenthesizedColumnList:
+	/* EMPTY */
+		{
+
+		$$ = []lex.Ident{}
+		}
+	| '(' ColumnList ')'
+		{
+		$$ = $2.([]lex.Ident)
+		}
+	;
+
+/* Window function keywords are non-reserved in MariaDB and may name aliases. */
+WindowFuncAliasName:
+	leadKeyword
+		{
+		$$ = $1
+		}
+	| rankKeyword
+		{
+		$$ = $1
+		}
+	| lagKeyword
+		{
+		$$ = $1
+		}
+	| ntileKeyword
+		{
+		$$ = $1
+		}
+	| firstValueKeyword
+		{
+		$$ = $1
+		}
+	| lastValueKeyword
+		{
+		$$ = $1
+		}
+	| rowNumberKeyword
+		{
+		$$ = $1
+		}
+	| denseRankKeyword
+		{
+		$$ = $1
+		}
+	| cumeDistKeyword
+		{
+		$$ = $1
+		}
+	| percentRankKeyword
+		{
+		$$ = $1
+		}
+	| nthValueKeyword
+		{
+		$$ = $1
+		}
+	;
+
+TableName:
+	Identifier
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
+
+		tableName := &ast.TableName{}
+		tableName.BaseTableRef.Name = name
+
+		tableName.SetSpan(name.Span)
+		$$ = (*ast.TableName)(tableName)
+		}
+	| FunctionNameIdentifier
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
+
+		tableName := &ast.TableName{}
+		tableName.BaseTableRef.Name = name
+
+		tableName.SetSpan(name.Span)
+		$$ = (*ast.TableName)(tableName)
+		}
+	| Identifier '.' Identifier
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span))
+
+		tableName := &ast.TableName{}
+		tableName.BaseTableRef.Name = name
+
+		tableName.SetSpan(name.Span)
+		$$ = (*ast.TableName)(tableName)
+		}
+	| Identifier '.' '*'
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span))
+
+		tableName := &ast.TableName{}
+		tableName.BaseTableRef.Name = name
+
+		tableName.SetSpan(name.Span)
+		$$ = (*ast.TableName)(tableName)
+		}
+	;
+
+/* Only these function tokens remain table names before '('; SYSDATE is rejected. */
+FunctionNameIdentifier:
+	addDateFunction
+	| subtractDateFunction
+	| userFunction
+	;
+
+/* Stored routine names may shadow a built-in function token, unlike table names. */
+RoutineName:
+	TableName
+	| sysDateFunction
+		{
+
+		var name ast.QualifiedName = syntaxName(syntaxIdent(yylex, $1, yyS[yypt].span))
+
+		tableName := &ast.TableName{}
+		tableName.BaseTableRef.Name = name
+
+		tableName.SetSpan(name.Span)
+		$$ = (*ast.TableName)(tableName)
+		}
+	;
+
+TableNameList:
+	TableName
+		{
+		tbl := []*ast.TableName{$1.(*ast.TableName)}
+		$$ = tbl
+		}
+	| TableNameList ',' TableName
+		{
+		$$ = append($1.([]*ast.TableName), $3.(*ast.TableName))
+		}
+	;
+
+OptIndexNameList:
+	/* EMPTY */
+
+		{
+		var nameList []lex.Ident
+		$$ = nameList
+		}
+	| Identifier
+		{
+		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
+		}
+	| OptIndexNameList ',' Identifier
+		{
+		$$ = append($1.([]lex.Ident), syntaxIdent(yylex, $3, yyS[yypt].span))
+		}
+	| primaryKeyword
+		{
+		$$ = []lex.Ident{syntaxIdent(yylex, $1, yyS[yypt].span)}
+		}
+	;
+
+OptIndexName:
+	/* EMPTY */
+
+		{
+		$$, yyVAL.nameSpan = "", loc.InvalidSpan()
+		}
+	| Identifier
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	;
+
+CharsetName:
+	StringName
+		{ if !parseCharsetName(yylex, $1, yyS[yypt].span, &$$, &yyVAL.nameSpan) { return 1 } }
+	| binaryKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, charset.CharsetBin, yyS[yypt].span)
+		}
+	;
+
+CollationName:
+	StringName
+		{ if !parseCollationName(yylex, $1, &$$) { return 1 } }
+	;
+
+Username:
+	StringName
+		{
+		$$ = &auth.UserIdentity{Username: $1.(string), Hostname: "%"}
+		}
+	| StringName '@' StringName
+		{
+		$$ = &auth.UserIdentity{Username: $1.(string), Hostname: $3.(string)}
+		}
+	| StringName singleAtIdentifierToken
+		{
+		$$ = &auth.UserIdentity{Username: $1.(string), Hostname: strings.TrimPrefix($2, "@")}
+		}
+	| currentUserKeyword OptEmptyParens
+		{
+		$$ = &auth.UserIdentity{CurrentUser: true}
+		}
+	;
+
+UsernameList:
+	Username
+		{
+		$$ = []*auth.UserIdentity{$1.(*auth.UserIdentity)}
+		}
+	| UsernameList ',' Username
+		{
+		$$ = append($1.([]*auth.UserIdentity), $3.(*auth.UserIdentity))
+		}
+	;
+
+RoleNameString:
+	stringLiteralToken
+		{
+		$$ = $1
+		}
+	| identifierToken
+		{ if !parseRoleName(yylex, $1, yyS[yypt].offset, &$$) { return 1 } }
+	;
+
+Rolename:
+	RoleNameString
+		{
+		$$ = &auth.RoleIdentity{Username: $1.(string), Hostname: "%"}
+		}
+	| StringName '@' StringName
+		{
+		$$ = &auth.RoleIdentity{Username: $1.(string), Hostname: $3.(string)}
+		}
+	| StringName singleAtIdentifierToken
+		{
+		$$ = &auth.RoleIdentity{Username: $1.(string), Hostname: strings.TrimPrefix($2, "@")}
+		}
+	;
+
+RolenameList:
+	Rolename
+		{
+		$$ = []*auth.RoleIdentity{$1.(*auth.RoleIdentity)}
+		}
+	| RolenameList ',' Rolename
+		{
+		$$ = append($1.([]*auth.RoleIdentity), $3.(*auth.RoleIdentity))
+		}
+	;
+
+WindowName:
+	Identifier
+		{
+		$$ = $1
+		}
+	;
+
+// Names and keywords
+// Identifier
+Identifier:
+	identifierToken
+	| UnreservedKeyword
+	| NotKeywordToken
+	;
+
+/* https://dev.mysql.com/doc/refman/8.0/en/load-index.html */
+LoadIndexName:
+	Identifier
+	| primaryKeyword
+		{
+		$$ = "PRIMARY"
+		}
+	;
+
+OptTableNameList:
+	/* EMPTY */
+	%prec emptyPrecedence
+		{
+		$$ = []*ast.TableName{}
+		}
+	| TableNameList
+		{
+		$$ = $1
+		}
+	;
+
+SpLabelName:
+	identifierToken
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| accountKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| alwaysKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| backupKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| closeKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| formatKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| invisibleKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| openKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| optionsKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| removeKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| roleKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| queryKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| namesKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| passwordKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| securityKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| serverKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| sonameKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| upgradeKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| visibleKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| wrapperKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	;
+
+SpVarNameList:
+	SpVarName
+		{
+		$$ = []lex.Ident{syntaxIdentFromParts(yylex, $1, yyS[yypt].nameSpan)}
+		}
+	| SpVarNameList ',' SpVarName
+		{
+		$$ = append($1.([]lex.Ident), syntaxIdentFromParts(yylex, $3, yyS[yypt].nameSpan))
+		}
+	;
+
+SpVarName:
+	identifierToken
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| queryKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| namesKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| roleKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| passwordKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	| countKeyword
+		{
+		$$, yyVAL.nameSpan = syntaxIdentParts(yylex, $1, yyS[yypt].span)
+		}
+	;
+
 DBName:
 	Identifier
 		{
@@ -19739,421 +18357,7 @@ DBName:
 		}
 	;
 
-DatabaseOption:
-	DefaultOpt CharsetOrCharacterSet EqOpt CharsetName
-		{
-
-		option := &ast.DatabaseOption{}
-		option.Tp = ast.DatabaseOptionCharset
-		option.Value = charsetName($4.(lex.Ident))
-		$$ = option
-		}
-	| DefaultOpt collateKeyword EqOpt CollationName
-		{
-
-		option := &ast.DatabaseOption{}
-		option.Tp = ast.DatabaseOptionCollate
-		option.Value = $4.(string)
-		$$ = option
-		}
-	;
-
-DatabaseOptionListOpt:
-	/* EMPTY */
-		{
-		$$ = []*ast.DatabaseOption{}
-		}
-	| DatabaseOptionList
-	;
-
-DatabaseOptionList:
-	DatabaseOption
-		{
-		$$ = []*ast.DatabaseOption{$1.(*ast.DatabaseOption)}
-		}
-	| DatabaseOptionList DatabaseOption
-		{
-		$$ = append($1.([]*ast.DatabaseOption), $2.(*ast.DatabaseOption))
-		}
-	;
-
-TablePersistenceOpt:
-	/* EMPTY */
-		{
-		$$ = false
-		}
-	| temporaryKeyword
-		{
-		$$ = true
-		}
-	;
-
-DefaultOpt:
-	%prec belowCharsetPrecedence
-		{
-
-		}
-	| defaultKeyword
-	;
-
-PartitionOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| PartitionByClause
-		{
-		$$ = $1
-		}
-	;
-
-PartitionByClause:
-	partitionKeyword byKeyword LinearOpt keyKeyword '(' ColumnNameListOpt ')' PartitionNumOpt PartitionDefinitionListOpt
-		{
-
-		partition := &ast.PartitionOptions{}
-		partition.Tp = model.PartitionTypeKey
-		partition.ColumnNames = $6.([]ast.QualifiedName)
-		partition.Num = 1
-		partition.HasNum = true
-		partition.Linear = $3 != ""
-
-		if $8 != nil {
-			partition.Num = getUint64FromNUM($8)
-		}
-		if $9 != nil {
-			partition.Definitions = $9.([]*ast.PartitionDefinition)
-			for _, def := range partition.Definitions {
-				if def.LessThan != nil {
-					yyAppendErr(yylex, yyErrorf(yylex, "KEY partitions do not accept VALUES LESS THAN"))
-					return 1
-				}
-			}
-		}
-		$$ = partition
-		partition.SetSpan(yyVAL.span)
-		}
-	| partitionKeyword byKeyword LinearOpt hashKeyword '(' Expression ')' PartitionNumOpt
-		{
-
-		partition := &ast.PartitionOptions{}
-		partition.Tp = model.PartitionTypeHash
-		partition.Expr = $6.(ast.ExprNode)
-		partition.Num = 1
-		partition.HasNum = true
-		partition.Linear = $3 != ""
-
-		if $8 != nil {
-			partition.Num = getUint64FromNUM($8)
-		}
-		$$ = partition
-		partition.SetSpan(yyVAL.span)
-		}
-	| partitionKeyword byKeyword rangeKeyword '(' Expression ')' PartitionNumOpt SubPartitionOpt PartitionDefinitionListOpt
-		{
-
-		var defs []*ast.PartitionDefinition
-		if $9 != nil {
-			defs = $9.([]*ast.PartitionDefinition)
-		}
-		partition := &ast.PartitionOptions{}
-		partition.Tp = model.PartitionTypeRange
-		partition.Expr = $5.(ast.ExprNode)
-		partition.Definitions = defs
-
-		if $7 != nil {
-			partition.Num, partition.HasNum = getUint64FromNUM($7), true
-		}
-		if $8 != nil {
-			partition.Sub = $8.(*ast.PartitionOptions)
-		}
-		$$ = partition
-		partition.SetSpan(yyVAL.span)
-		}
-	| partitionKeyword byKeyword rangeKeyword columnsKeyword '(' ColumnNameList ')' PartitionNumOpt SubPartitionOpt PartitionDefinitionListOpt
-		{
-
-		var defs []*ast.PartitionDefinition
-		if $10 != nil {
-			defs = $10.([]*ast.PartitionDefinition)
-		}
-		partition := &ast.PartitionOptions{}
-		partition.Tp = model.PartitionTypeRange
-		partition.ColumnNames = $6.([]ast.QualifiedName)
-		partition.Definitions = defs
-
-		if $8 != nil {
-			partition.Num, partition.HasNum = getUint64FromNUM($8), true
-		}
-		if $9 != nil {
-			partition.Sub = $9.(*ast.PartitionOptions)
-		}
-		$$ = partition
-		partition.SetSpan(yyVAL.span)
-		}
-	;
-
-LinearOpt:
-	/* EMPTY */
-		{
-		$$ = ""
-		}
-	| linearKeyword
-		{
-		$$ = $1
-		}
-	;
-
-SubPartitionOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| subpartitionKeyword byKeyword LinearOpt hashKeyword '(' Expression ')' SubPartitionNumOpt
-		{
-
-		partition := &ast.PartitionOptions{}
-		partition.Tp = model.PartitionTypeHash
-		partition.Expr = $6.(ast.ExprNode)
-		partition.Linear = $3 != ""
-		partition.IsSubPartition = true
-
-		if $8 != nil {
-			partition.Num, partition.HasNum = getUint64FromNUM($8), true
-		}
-		$$ = partition
-		partition.SetSpan(yyVAL.span)
-		}
-	| subpartitionKeyword byKeyword LinearOpt keyKeyword '(' ColumnNameListOpt ')' SubPartitionNumOpt
-		{
-
-		partition := &ast.PartitionOptions{}
-		partition.Tp = model.PartitionTypeKey
-		partition.ColumnNames = $6.([]ast.QualifiedName)
-		partition.Linear = $3 != ""
-		partition.IsSubPartition = true
-
-		if $8 != nil {
-			partition.Num, partition.HasNum = getUint64FromNUM($8), true
-		}
-		$$ = partition
-		partition.SetSpan(yyVAL.span)
-		}
-	;
-
-SubPartitionNumOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| subpartitionsKeyword NUM
-		{
-		$$ = $2
-		}
-	;
-
-PartitionNumOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| partitionsKeyword NUM
-		{
-		$$ = $2
-		}
-	;
-
-PartitionDefinitionListOpt:
-	/* EMPTY */ %prec belowCreateTableSelectPrecedence
-		{
-		$$ = nil
-		}
-	| '(' PartitionDefinitionList ')'
-		{
-		$$ = $2.([]*ast.PartitionDefinition)
-		}
-	;
-
-PartitionDefinitionList:
-	PartitionDefinition
-		{
-		$$ = []*ast.PartitionDefinition{$1.(*ast.PartitionDefinition)}
-		}
-	| PartitionDefinitionList ',' PartitionDefinition
-		{
-		$$ = append($1.([]*ast.PartitionDefinition), $3.(*ast.PartitionDefinition))
-		}
-	;
-
-PartitionDefinition:
-	PartitionKeywordOpt Identifier PartDefValuesOpt PartDefOptionsOpt
-		{
-
-		partitionDef := &ast.PartitionDefinition{}
-		partitionDef.Name = syntaxIdent(yylex, $2, yyS[yypt-2].span)
-		partitionDef.OmitPartitionKeyword = $1.(bool)
-
-		partitionDef.SetSpan(yyVAL.span)
-		switch $3.(type) {
-		case []ast.ExprNode:
-			partitionDef.LessThan = $3.([]ast.ExprNode)
-		case ast.ExprNode:
-			partitionDef.LessThan = make([]ast.ExprNode, 1)
-			partitionDef.LessThan[0] = $3.(ast.ExprNode)
-			partitionDef.OmitValueParentheses = true
-		}
-
-		if $4 != nil {
-			partitionDef.Options = $4.([]*ast.TableOption)
-		}
-		$$ = partitionDef
-		}
-	;
-
-PartitionKeywordOpt:
-	/* EMPTY */
-		{
-		$$ = true
-		}
-	| partitionKeyword
-		{
-		$$ = false
-		}
-	;
-
-PartDefOptionsOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| PartDefOptionList
-		{
-		$$ = $1
-		}
-	;
-
-PartDefOptionList:
-	PartDefOption
-		{
-		$$ = []*ast.TableOption{$1.(*ast.TableOption)}
-		}
-	| PartDefOptionList PartDefOption
-		{
-		$$ = append($1.([]*ast.TableOption), $2.(*ast.TableOption))
-		}
-	;
-
-PartDefOption:
-	commentKeyword EqOpt stringLiteralToken
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionComment
-		option.StrValue = $3
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| engineKeyword EqOpt Identifier
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionEngine
-		option.StrValue = $3
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	| tablespaceKeyword EqOpt Identifier
-		{
-
-		option := &ast.TableOption{}
-		option.Tp = ast.TableOptionTablespace
-		option.StrValue = $3
-		$$ = option
-
-		$$.(*ast.TableOption).SetSpan(yyVAL.span)
-		}
-	;
-
-PartDefValuesOpt:
-	/* EMPTY */
-		{
-		$$ = nil
-		}
-	| valuesKeyword lessKeyword thanKeyword maxvalueKeyword
-		{
-		expr := &ast.MaxValueExpr{}
-		expr.SetSpan(yyS[yypt].span)
-		$$ = expr
-		}
-	| valuesKeyword lessKeyword thanKeyword '(' MaxValueOrExpressionList ')'
-		{
-		$$ = $5
-		}
-	;
-
-DuplicateOpt:
-	/* EMPTY */
-		{
-		$$ = ast.OnDuplicateKeyHandlingError
-		}
-	| ignoreKeyword
-		{
-		$$ = ast.OnDuplicateKeyHandlingIgnore
-		}
-	| replaceKeyword
-		{
-		$$ = ast.OnDuplicateKeyHandlingReplace
-		}
-	;
-
-AsOpt:
-	/* EMPTY */
-		{
-
-		}
-	| asKeyword
-		{
-
-		}
-	;
-
-CreateTableSelectOpt:
-	/* EMPTY */
-		{
-		$$ = &createTableParts{}
-		}
-	| SelectStmt
-		{
-		$$ = &createTableParts{query: $1.(*ast.SelectStmt)}
-		}
-	| SetOprStmt
-		{
-		$$ = &createTableParts{query: $1.(*ast.SetOprStmt)}
-		}
-	| WithSelectStmt
-		{
-		$$ = &createTableParts{query: $1.(ast.QueryNode)}
-		}
-	| SubSelect %prec createTableSelectPrecedence
-		{
-		$$ = &createTableParts{query: setOprQueryFromSubSelect($1.(*ast.SubqueryExpr))}
-		}
-	;
-
-LikeTableWithOrWithoutParen:
-	likeKeyword TableName
-		{
-		$$ = $2
-		}
-	| '(' likeKeyword TableName ')'
-		{
-		$$ = $3
-		}
-	;
-
-UnReservedKeyword:
+UnreservedKeyword:
 	actionKeyword
 	| asciiKeyword
 	| autoIncrementKeyword
@@ -20626,71 +18830,6 @@ NotKeywordToken:
 	| trimKeyword
 	| nextRowIdKeyword
 	| weightStringKeyword
-	;
-
-// https://dev.mysql.com/doc/refman/5.7/en/insert.html
-// INSERT [LOW_PRIORITY | DELAYED | HIGH_PRIORITY] [IGNORE]
-// [INTO] tbl_name
-// [PARTITION (partition_name [, partition_name] ...)]
-// [(col_name [, col_name] ...)]
-// {VALUES | VALUE} (value_list) [, (value_list)] ...
-// [ON DUPLICATE KEY UPDATE assignment_list]
-// INSERT [LOW_PRIORITY | DELAYED | HIGH_PRIORITY] [IGNORE]
-// [INTO] tbl_name
-// [PARTITION (partition_name [, partition_name] ...)]
-// SET assignment_list
-// [ON DUPLICATE KEY UPDATE assignment_list]
-// INSERT [LOW_PRIORITY | HIGH_PRIORITY] [IGNORE]
-// [INTO] tbl_name
-// [PARTITION (partition_name [, partition_name] ...)]
-// [(col_name [, col_name] ...)]
-// SELECT ...
-// [ON DUPLICATE KEY UPDATE assignment_list]
-// value:
-// {expr | DEFAULT}
-// value_list:
-// value [, value] ...
-// assignment:
-// col_name = value
-// assignment_list:
-// assignment [, assignment] ...
-// INSERT statement with optional PARTITION clause.
-InsertRowAliasOpt:
-		{
-		/* EMPTY */
-		$$ = (*ast.InsertRowAlias)(nil)
-		}
-	| asKeyword Identifier InsertRowAliasColumnsOpt
-		{
-
-		insertRowAlias := &ast.InsertRowAlias{}
-		insertRowAlias.Name = syntaxIdent(yylex, $2, yyS[yypt-1].span)
-		insertRowAlias.Span = yyVAL.span
-
-		if $3 != nil {
-			insertRowAlias.Columns = $3.([]ast.QualifiedName)
-		}
-		$$ = insertRowAlias
-		}
-	;
-
-InsertRowAliasColumnsOpt:
-		{
-		/* EMPTY */
-		$$ = ([]ast.QualifiedName)(nil)
-		}
-	| '(' ColumnNameList ')'
-		{
-		$$ = $2.([]ast.QualifiedName)
-		}
-	;
-
-IntoOpt:
-	/* EMPTY */
-		{
-
-		}
-	| intoKeyword
 	;
 
 %%

@@ -491,3 +491,126 @@ func TestIndexNamesSyntax(t *testing.T) {
 		})
 	}
 }
+
+func TestDMLConstructionAndReuse(t *testing.T) {
+	for _, tc := range []struct{ name, sql string }{
+		{"insert_values_options", "INSERT LOW_PRIORITY IGNORE INTO `表` PARTITION(p0) (`列`) VALUES (?) AS r(x) ON DUPLICATE KEY UPDATE `列`=? RETURNING `列`"},
+		{"insert_select", "INSERT INTO t (a) SELECT ?"},
+		{"insert_paren_select", "INSERT INTO t (a) (SELECT ?)"},
+		{"insert_setop", "INSERT INTO t (a) SELECT ? UNION SELECT ?"},
+		{"insert_with", "INSERT INTO t (a) WITH c AS (SELECT ?) SELECT * FROM c"},
+		{"insert_paren_with", "INSERT INTO t (a) (WITH c AS (SELECT ?) SELECT * FROM c)"},
+		{"insert_no_columns", "INSERT INTO t VALUES (?) AS r"},
+		{"insert_set", "INSERT INTO t SET `列`=? AS r"},
+		{"insert_empty_columns", "INSERT INTO t () VALUES (1)"},
+		{"insert_empty_set", "INSERT INTO t SET"},
+		{"update_single", "UPDATE /*+ MAX_EXECUTION_TIME(1) */ LOW_PRIORITY IGNORE t SET `列`=? WHERE a=? ORDER BY a LIMIT ? RETURNING `列`"},
+		{"update_multi", "UPDATE LOW_PRIORITY IGNORE t,u SET t.a=? WHERE t.a=u.a RETURNING t.a"},
+		{"update_with", "WITH c AS (SELECT ?) UPDATE t SET a=? RETURNING a"},
+		{"delete_single", "DELETE /*+ MAX_EXECUTION_TIME(1) */ LOW_PRIORITY QUICK IGNORE FROM `表` PARTITION(p0) USE INDEX(i) WHERE a=? ORDER BY a LIMIT ? RETURNING a"},
+		{"delete_before", "DELETE LOW_PRIORITY QUICK IGNORE t,u FROM t JOIN u USING(a) WHERE a=?"},
+		{"delete_using", "DELETE LOW_PRIORITY QUICK IGNORE FROM t,u USING t JOIN u USING(a) WHERE a=? ORDER BY a LIMIT ?"},
+		{"delete_with", "WITH c AS (SELECT ?) DELETE FROM t WHERE a=? RETURNING a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := parserpkg.New()
+			n, err := p.ParseOneStmt(tc.sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw, err := n.Span().Slice(tc.sql); err != nil || raw != tc.sql {
+				t.Fatalf("statement raw=%q error=%v", raw, err)
+			}
+			var returning *ast.FieldList
+			switch stmt := n.(type) {
+			case *ast.InsertStmt:
+				returning = stmt.Returning
+				if tc.name == "insert_values_options" {
+					table := stmt.Table.(*ast.TableName)
+					if !stmt.IgnoreErr || stmt.Priority == 0 || len(table.PartitionNames) != 1 || stmt.RowAlias == nil || stmt.RowAlias.Name.Name != "r" || len(stmt.RowAlias.Columns) != 1 || len(stmt.OnDuplicate) != 1 {
+						t.Fatalf("insert options lost: %#v", stmt)
+					}
+					if raw, err := table.Span().Slice(tc.sql); err != nil || raw != "`表` PARTITION(p0)" {
+						t.Fatalf("insert target raw=%q error=%v", raw, err)
+					}
+				}
+				if strings.Contains(tc.name, "select") || tc.name == "insert_setop" || strings.Contains(tc.name, "with") {
+					if stmt.Query == nil || stmt.Values != nil || stmt.Assignments != nil || len(stmt.Columns) != 1 {
+						t.Fatalf("query source slots changed: %#v", stmt)
+					}
+				}
+				if tc.name == "insert_no_columns" && (stmt.Columns != nil || stmt.RowAlias == nil || len(stmt.Values) != 1) {
+					t.Fatal("absent columns or VALUES row alias lost")
+				}
+				if tc.name == "insert_empty_columns" && (stmt.Columns == nil || len(stmt.Columns) != 0) {
+					t.Fatal("explicit empty columns became absent")
+				}
+				if tc.name == "insert_empty_set" && (stmt.Assignments == nil || len(stmt.Assignments) != 0 || stmt.Values != nil) {
+					t.Fatal("explicit empty SET became absent")
+				}
+				if tc.name == "insert_set" && (len(stmt.Assignments) != 1 || stmt.RowAlias == nil || stmt.Query != nil || stmt.Values != nil) {
+					t.Fatal("SET source or row alias lost")
+				}
+			case *ast.UpdateStmt:
+				returning = stmt.Returning
+				if stmt.Table == nil || len(stmt.Assignments) != 1 || stmt.MultipleTable {
+					t.Fatalf("update construction=%#v", stmt)
+				}
+				if tc.name == "update_single" && (stmt.Priority == 0 || !stmt.IgnoreErr || len(stmt.TableHints) != 1 || stmt.Where == nil || stmt.OrderBy == nil || stmt.Limit == nil) {
+					t.Fatal("single UPDATE options lost")
+				}
+				if tc.name == "update_multi" && (stmt.Priority == 0 || !stmt.IgnoreErr || stmt.OrderBy != nil || stmt.Limit != nil) {
+					t.Fatal("multi UPDATE options crossed variants")
+				}
+				if tc.name == "update_with" && stmt.With == nil {
+					t.Fatal("UPDATE WITH lost")
+				}
+			case *ast.DeleteStmt:
+				returning = stmt.Returning
+				if tc.name == "delete_before" || tc.name == "delete_using" {
+					if !stmt.IsMultiTable || stmt.BeforeFrom != (tc.name == "delete_before") || stmt.Table != nil || stmt.Using == nil || len(stmt.Targets) != 2 || stmt.Priority == 0 || !stmt.IgnoreErr || !stmt.Quick {
+						t.Fatalf("multi DELETE roles/options=%#v", stmt)
+					}
+					if (stmt.OrderBy != nil) != (tc.name == "delete_using") || (stmt.Limit != nil) != (tc.name == "delete_using") {
+						t.Fatal("multi DELETE tails crossed variants")
+					}
+				} else if stmt.IsMultiTable || stmt.Table == nil || stmt.Using != nil {
+					t.Fatal("single DELETE roles changed")
+				}
+				if tc.name == "delete_single" {
+					source := stmt.Table.(*ast.TableSource)
+					if source.Alias.Present() || len(source.IndexHints) != 1 || stmt.Priority == 0 || !stmt.IgnoreErr || !stmt.Quick || len(stmt.TableHints) != 1 || stmt.Where == nil || stmt.OrderBy == nil || stmt.Limit == nil {
+						t.Fatal("single DELETE options lost")
+					}
+					if raw, err := source.Span().Slice(tc.sql); err != nil || raw != "`表` PARTITION(p0) USE INDEX(i)" {
+						t.Fatalf("delete source raw=%q error=%v", raw, err)
+					}
+				}
+				if tc.name == "delete_with" && stmt.With == nil {
+					t.Fatal("DELETE WITH lost")
+				}
+			default:
+				t.Fatalf("statement=%T", n)
+			}
+			if i := strings.Index(tc.sql, " RETURNING "); i >= 0 {
+				if returning == nil {
+					t.Fatal("RETURNING lost")
+				}
+				if raw, err := returning.Span().Slice(tc.sql); err != nil || raw != tc.sql[i+len(" RETURNING "):] {
+					t.Fatalf("returning raw=%q error=%v", raw, err)
+				}
+			}
+			before := restoreStmt(t, n)
+			if _, err := p.ParseOneStmt("DELETE FROM"); err == nil {
+				t.Fatal("accepted missing DELETE target")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil || recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatalf("reuse parameter reset: %v", err)
+			}
+			if restoreStmt(t, n) != before {
+				t.Fatal("reuse changed retained DML")
+			}
+		})
+	}
+}

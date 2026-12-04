@@ -210,6 +210,48 @@ func TestSelectLockAST(t *testing.T) {
 	}
 }
 
+func TestSelectLockNamesAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		clause string
+		kind   ast.SelectLockType
+		wait   ast.SelectLockWaitPolicy
+	}{
+		{"FOR UPDATE OF `名` NOWAIT", ast.SelectLockForUpdate, ast.SelectLockWaitNoWait},
+		{"FOR SHARE OF `名` SKIP LOCKED", ast.SelectLockForShare, ast.SelectLockWaitSkipLocked},
+	} {
+		t.Run(tc.clause, func(t *testing.T) {
+			sql := "SELECT ? FROM `名` " + tc.clause
+			p := parserpkg.New()
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stmt := node.(*ast.SelectStmt)
+			before := restoreStmt(t, stmt)
+			if _, err := p.ParseOneStmt("SELECT ? FROM `名` FOR UPDATE OF"); err == nil {
+				t.Fatal("accepted incomplete lock table list")
+			}
+			if _, err := p.ParseOneStmt("SELECT ?"); err != nil {
+				t.Fatal(err)
+			}
+			if stmt.LockTp != tc.kind || stmt.LockWaitPolicy != tc.wait || len(stmt.LockedTables) != 1 {
+				t.Fatalf("locking type=%v wait=%v tables=%v", stmt.LockTp, stmt.LockWaitPolicy, stmt.LockedTables)
+			}
+			name := stmt.LockedTables[0].Name.Parts[0]
+			if raw, err := name.Span.Slice(sql); err != nil || raw != "`名`" || name.Raw != raw || name.Name != "名" {
+				t.Fatalf("lock table=%#v raw=%q error=%v", name, raw, err)
+			}
+			param := stmt.Fields.Items[0].Expr.(*ast.ParamMarkerExpr)
+			if raw, err := param.Span().Slice(sql); err != nil || raw != "?" || param.Index != 0 {
+				t.Fatalf("retained parameter=%#v raw=%q error=%v", param, raw, err)
+			}
+			if got := restoreStmt(t, stmt); got != before {
+				t.Fatalf("retained locking query changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 func TestSavepointAST(t *testing.T) {
 	sp := mustParseOne(t, "savepoint sp1").(*ast.SavepointStmt)
 	if sp.Name.Name != "sp1" {
@@ -282,6 +324,81 @@ func TestCTEAST(t *testing.T) {
 	}
 	if with.CTEs[0].CTECore().Name.Name != "cte" || len(with.CTEs[0].CTECore().Columns) != 1 {
 		t.Fatalf("unexpected CTE: %+v", with.CTEs[0])
+	}
+}
+
+func TestCTENamesAndReuse(t *testing.T) {
+	const cteSQL = "`名` (`列`) AS (SELECT ?)"
+	for _, tc := range []struct {
+		name, prefix, suffix string
+		recursive            bool
+	}{
+		{"plain", "WITH ", " SELECT * FROM `名`", false},
+		{"recursive cycle", "WITH RECURSIVE ", " CYCLE `列` RESTRICT SELECT * FROM `名`", true},
+		{"set operation", "WITH ", " SELECT * FROM `名` UNION SELECT * FROM `名`", false},
+		{"values set operation", "WITH ", " VALUES ROW(?) UNION VALUES ROW(?)", false},
+		{"grouped", "WITH ", " (SELECT * FROM `名`)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := tc.prefix + cteSQL + tc.suffix
+			p := parserpkg.New()
+			stmt, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, stmt)
+			if _, err := p.ParseOneStmt("WITH `名` AS (SELECT ?) SELECT * FROM"); err == nil {
+				t.Fatal("accepted incomplete WITH query")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatal("parameter state was not reset")
+			}
+			var with *ast.WithClause
+			switch query := stmt.(type) {
+			case *ast.SelectStmt:
+				with = query.With.(*ast.WithClause)
+			case *ast.SetOprStmt:
+				with = query.With
+			case *ast.QueryTailStmt:
+				with = query.With
+			default:
+				t.Fatalf("query type = %T", stmt)
+			}
+			if with.IsRecursive != tc.recursive || len(with.CTEs) != 1 {
+				t.Fatalf("with = %#v", with)
+			}
+			cte := with.CTEs[0].CTECore()
+			if len(cte.Columns) != 1 || cte.Name.Name != "名" || cte.Columns[0].Name != "列" {
+				t.Fatalf("cte = %#v", cte)
+			}
+			if raw, err := cte.Name.Span.Slice(sql); err != nil || raw != "`名`" || cte.Name.Raw != raw {
+				t.Fatalf("name span selects %q, error=%v", raw, err)
+			}
+			if raw, err := cte.Columns[0].Span.Slice(sql); err != nil || raw != "`列`" {
+				t.Fatalf("column span selects %q, error=%v", raw, err)
+			}
+			if raw, err := with.CTEs[0].Span().Slice(sql); err != nil || raw != cteSQL {
+				t.Fatalf("cte span selects %q, want %q, error=%v", raw, cteSQL, err)
+			}
+			if tc.recursive {
+				if len(with.CycleColumns) != 1 || with.CycleColumns[0].Name != "列" {
+					t.Fatalf("cycle columns = %#v", with.CycleColumns)
+				}
+			} else if with.CycleColumns != nil {
+				t.Fatalf("plain cycle columns = %#v", with.CycleColumns)
+			}
+			param := cte.Query.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr)
+			if raw, err := param.Span().Slice(sql); err != nil || raw != "?" || param.Index != 0 {
+				t.Fatalf("body parameter=%#v raw=%q error=%v", param, raw, err)
+			}
+			if got := restoreStmt(t, stmt); got != before {
+				t.Fatalf("retained WITH changed: %q, want %q", got, before)
+			}
+		})
 	}
 }
 

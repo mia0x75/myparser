@@ -51,6 +51,63 @@ func TestSetOperationPaginationSpans(t *testing.T) {
 
 type queryPaginationVisitor struct{ enter func(ast.Node) }
 
+func TestSetOpParametersTextAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		sql    string
+		params int
+		fields []string
+	}{
+		{"SELECT ? + `名`   UNION ALL VALUES ROW(?) EXCEPT SELECT ? + `名`", 3, []string{"? + `名`", "? + `名`"}},
+		// The existing VALUES group keeps its final SELECT field text through the source suffix.
+		{"SELECT ? UNION (VALUES ROW(?) UNION SELECT ?) INTERSECT VALUES ROW(?)", 4, []string{"?", "?) INTERSECT VALUES ROW(?)"}},
+		{"(VALUES ROW(?) UNION SELECT ?) EXCEPT ALL VALUES ROW(?)", 3, []string{"?) EXCEPT ALL VALUES ROW(?)"}},
+		{"SELECT ? UNION SELECT ? INTERSECT SELECT ?", 3, []string{"?", "?", "?"}},
+	} {
+		t.Run(tc.sql, func(t *testing.T) {
+			p := parserpkg.New()
+			stmt, err := p.ParseOneStmt(tc.sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, stmt)
+			if _, err := p.ParseOneStmt(tc.sql + " UNION"); err == nil {
+				t.Fatal("accepted incomplete set operation")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil || recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatalf("parameter state after failure: %v", err)
+			}
+			params := 0
+			var fields []string
+			_, ok := stmt.Accept(extensionVisitor{enter: func(n ast.Node) (ast.Node, bool) {
+				switch n := n.(type) {
+				case *ast.ParamMarkerExpr:
+					raw, err := n.Span().Slice(tc.sql)
+					if err != nil || raw != "?" || n.Index != params {
+						t.Fatalf("parameter %d index=%d raw=%q error=%v", params, n.Index, raw, err)
+					}
+					params++
+				case *ast.SelectItem:
+					fields = append(fields, strings.TrimSpace(n.Text()))
+				case *ast.ColumnRef:
+					name := n.Name.Parts[0]
+					raw, err := name.Span.Slice(tc.sql)
+					if err != nil || raw != "`名`" || name.Raw != raw || name.Name != "名" {
+						t.Fatalf("column name=%#v raw=%q error=%v", name, raw, err)
+					}
+				}
+				return n, false
+			}})
+			if !ok || params != tc.params || !slices.Equal(fields, tc.fields) {
+				t.Fatalf("visitor ok=%v parameters=%d fields=%q, want %d/%q", ok, params, fields, tc.params, tc.fields)
+			}
+			if got := restoreStmt(t, stmt); got != before {
+				t.Fatalf("retained set operation changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 func (v queryPaginationVisitor) Enter(n ast.Node) (ast.Node, bool) {
 	v.enter(n)
 	return n, false
@@ -190,6 +247,53 @@ func TestValuesAndTableQueryLeafSyntax(t *testing.T) {
 	}
 	if got := restoreStmt(t, table); got != tableText || table.Span().End != loc.ByteOffset(len(tableSQL)) {
 		t.Fatalf("parser reuse changed TABLE: %q, span %v", got, table.Span())
+	}
+}
+
+func TestValuesParametersAndNamesAfterFailure(t *testing.T) {
+	for _, sql := range []string{
+		"/*é*/ VALUES ROW(?, `名`), ROW(?, `名`)",
+		"/*é*/ VALUES (?, `名`), (?, `名`)",
+	} {
+		t.Run(sql, func(t *testing.T) {
+			p := parserpkg.New()
+			stmt, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			values := stmt.(*ast.ValuesStmt)
+			if values.ValuesKeywordOffset != len("/*é*/ ") || len(values.Rows) != 2 {
+				t.Fatalf("VALUES offset=%d rows=%d", values.ValuesKeywordOffset, len(values.Rows))
+			}
+			before := restoreStmt(t, values)
+			for _, bad := range []string{"VALUES ROW(?), (", "VALUES ROW(?), (?)"} {
+				if _, err := p.ParseOneStmt(bad); err == nil {
+					t.Fatalf("accepted invalid VALUES %q", bad)
+				}
+			}
+			if _, err := p.ParseOneStmt("VALUES ROW(?)"); err != nil {
+				t.Fatal(err)
+			}
+			for i, row := range values.Rows {
+				items := row.RowCore().Items
+				if len(items) != 2 {
+					t.Fatalf("row %d items=%d", i, len(items))
+				}
+				param := items[0].(*ast.ParamMarkerExpr)
+				raw, err := param.Span().Slice(sql)
+				if err != nil || raw != "?" || param.Index != i {
+					t.Fatalf("row %d parameter index=%d raw=%q error=%v", i, param.Index, raw, err)
+				}
+				name := items[1].(*ast.ColumnRef).Name.Parts[0]
+				raw, err = name.Span.Slice(sql)
+				if err != nil || raw != "`名`" || name.Raw != raw || name.Name != "名" {
+					t.Fatalf("row %d name=%#v raw=%q error=%v", i, name, raw, err)
+				}
+			}
+			if got := restoreStmt(t, values); got != before {
+				t.Fatalf("retained VALUES changed after reuse: %q, want %q", got, before)
+			}
+		})
 	}
 }
 

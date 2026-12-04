@@ -119,14 +119,6 @@ func syntaxTypeNode(l yyLexer, name *ast.TypeName, span loc.Span) *ast.TypeName 
 	return name
 }
 
-func syntaxTypeIdent(l yyLexer, name string, span loc.Span) lex.Ident {
-	ident := syntaxIdent(l, name, span)
-	if ident.Raw != "" && ident.Raw[0] == '\'' {
-		ident.Quote = lex.QuoteSingle
-	}
-	return ident
-}
-
 func charsetName(name lex.Ident) string { return strings.ToLower(name.Name) }
 
 func typeStringValues(values []*pkast.BaseLiteralExpr) []string {

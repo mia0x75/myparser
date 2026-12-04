@@ -269,8 +269,7 @@ func (st *parseState) startOffset(v *yySymType) int {
 	return v.offset
 }
 
-func (st *parseState) endOffset(v *yySymType) int {
-	offset := v.offset
+func (st *parseState) endOffset(offset int) int {
 	for offset > 0 && unicode.IsSpace(rune(st.src[offset-1])) {
 		offset--
 	}

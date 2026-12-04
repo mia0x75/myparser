@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mia0x75/myparser/ast"
+	"github.com/mia0x75/myparser/model"
 	parserpkg "github.com/mia0x75/myparser/parser"
 
 	dformat "github.com/mia0x75/myparser/format"
@@ -15,6 +16,90 @@ import (
 	"github.com/mia0x75/parserkit/lex"
 	"github.com/mia0x75/parserkit/loc"
 )
+
+func TestProjectionGroupingOrderConstructionAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, suffix string
+		check        bool
+		option       model.ViewCheckOption
+	}{
+		{"plain", "", false, 0},
+		{"rollup", " WITH ROLLUP", false, 0},
+		{"cube", " WITH CUBE", false, 0},
+		{"local", " WITH LOCAL CHECK OPTION", true, model.CheckOptionLocal},
+		{"cascaded", " WITH CASCADED CHECK OPTION", true, model.CheckOptionCascaded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := "SELECT ? + 1   , `名`.*, ? AS `列` FROM `名` GROUP BY TRUE DESC" + tc.suffix + " ORDER BY FALSE DESC"
+			p := parserpkg.New()
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("SELECT ? GROUP BY"); err == nil {
+				t.Fatal("accepted incomplete grouping")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatal("parameter state was not reset")
+			}
+			stmt := node.(*ast.SelectStmt)
+			if len(stmt.Fields.Items) != 3 || stmt.Fields.Items[0].Text() != "? + 1" || stmt.Fields.Items[2].Alias.Name != "列" {
+				t.Fatalf("fields=%#v", stmt.Fields)
+			}
+			if raw, err := stmt.Fields.Items[1].Span().Slice(sql); err != nil || raw != "`名`.*" {
+				t.Fatalf("wildcard raw=%q error=%v", raw, err)
+			}
+			group := stmt.GroupBy.(*ast.GroupByClause)
+			if group.WithRollup != (tc.name == "rollup") || group.WithCube != (tc.name == "cube") || group.HasCheckOption != tc.check || (tc.check && group.CheckOption != tc.option) {
+				t.Fatalf("group=%#v", group)
+			}
+			groupItem := group.Items[0].(*ast.GroupItem)
+			order := stmt.OrderBy.OrderByClauseCore().Items[0].OrderItemCore()
+			if !groupItem.Desc || !order.Desc || groupItem.Expr.(*ast.PositionExpr).N != 1 || order.Expr.(*ast.PositionExpr).N != 0 {
+				t.Fatalf("group/order=%#v/%#v", groupItem, order)
+			}
+			if raw, err := groupItem.Expr.Span().Slice(sql); err != nil || raw != "TRUE" {
+				t.Fatalf("position raw=%q error=%v", raw, err)
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained query changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
+func TestOrderPositionConstruction(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		position    bool
+		n           int
+	}{
+		{"true", "TRUE", true, 1},
+		{"false", "FALSE", true, 0},
+		{"zero", "0", true, 0},
+		{"integer", "2", true, 2},
+		{"overflow", "18446744073709551615", false, 0},
+		{"decimal", "1.5", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sql := "SELECT 1 ORDER BY " + tc.value + " DESC"
+			stmt := mustParseOne(t, sql).(*ast.SelectStmt)
+			item := stmt.OrderBy.OrderByClauseCore().Items[0].OrderItemCore()
+			position, ok := item.Expr.(*ast.PositionExpr)
+			if ok != tc.position || !item.Desc || (ok && position.N != tc.n) {
+				t.Fatalf("order item=%#v", item)
+			}
+			if raw, err := item.Expr.Span().Slice(sql); err != nil || raw != tc.value {
+				t.Fatalf("expression raw=%q, want %q, error=%v", raw, tc.value, err)
+			}
+		})
+	}
+}
 
 func TestSelectItemAliasSyntax(t *testing.T) {
 	for _, tc := range []struct {

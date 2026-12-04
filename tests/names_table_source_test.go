@@ -20,6 +20,88 @@ import (
 	"github.com/mia0x75/parserkit/loc"
 )
 
+func TestTableSourceConstructionAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, kind string
+		lateral          bool
+		columns, hints   int
+	}{
+		{name: "plain", from: "`库`.`表`", kind: "table"},
+		{name: "partition hint", from: "`库`.`表` PARTITION(`分`) AS `别` FORCE INDEX FOR ORDER BY (`索`)", kind: "table", hints: 1},
+		{name: "empty hint", from: "`表` AS `别` USE INDEX ()", kind: "table", hints: 1},
+		{name: "derived select", from: "(SELECT ?) AS `别` (`列`)", kind: "select", columns: 1},
+		{name: "derived values", from: "(VALUES ROW(?)) AS `别` (`列`)", kind: "values", columns: 1},
+		{name: "lateral select", from: "LATERAL (SELECT ?) AS `别`", kind: "select", lateral: true},
+		{name: "lateral set", from: "LATERAL (SELECT ? UNION SELECT ?) AS `别`", kind: "set", lateral: true},
+		{name: "json", from: "JSON_TABLE('[1]', '$' COLUMNS (`列` INT PATH '$')) AS `别`", kind: "json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const prefix = "SELECT ? FROM "
+			sql := prefix + tc.from
+			p := parserpkg.New()
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("SELECT ? FROM"); err == nil {
+				t.Fatal("accepted missing table source")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatal("parameter state was not reset")
+			}
+			source := locateTableSource(t, node, loc.ByteOffset(len(prefix)))
+			if source.Lateral != tc.lateral || len(source.Columns) != tc.columns || len(source.IndexHints) != tc.hints {
+				t.Fatalf("source=%#v", source)
+			}
+			if raw, err := source.Span().Slice(sql); err != nil || raw != tc.from {
+				t.Fatalf("source raw=%q, want %q, error=%v", raw, tc.from, err)
+			}
+			kind := ""
+			switch value := source.Source.(type) {
+			case *ast.TableName:
+				kind = "table"
+				if tc.name == "partition hint" {
+					if len(value.PartitionNames) != 1 || value.PartitionNames[0].Raw != "`分`" {
+						t.Fatalf("partitions=%#v", value.PartitionNames)
+					}
+					if raw, err := value.Span().Slice(sql); err != nil || raw != "`库`.`表` PARTITION(`分`)" {
+						t.Fatalf("partition table raw=%q error=%v", raw, err)
+					}
+				}
+			case *ast.SelectStmt:
+				kind = "select"
+			case *ast.ValuesStmt:
+				kind = "values"
+			case *ast.SetOprStmt:
+				kind = "set"
+			case *ast.JSONTable:
+				kind = "json"
+			}
+			if kind != tc.kind {
+				t.Fatalf("source type=%T, want %s", source.Source, tc.kind)
+			}
+			if tc.name == "plain" {
+				if source.Alias.Span.Valid() || source.Alias.Present() {
+					t.Fatalf("absent alias=%#v", source.Alias)
+				}
+			} else if source.Alias.Name != "别" || source.Alias.Raw != "`别`" {
+				t.Fatalf("alias=%#v", source.Alias)
+			}
+			if tc.columns != 0 && source.Columns[0].Raw != "`列`" {
+				t.Fatalf("columns=%#v", source.Columns)
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained source changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
+
 // locateTableSource walks the statement and returns the MySQL TableSource
 // whose span starts at the given source start offset. The offset must be the
 // byte offset of the first byte of the FROM-clause source expression.

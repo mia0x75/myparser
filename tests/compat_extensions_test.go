@@ -10,7 +10,96 @@ import (
 
 	pkast "github.com/mia0x75/parserkit/ast"
 	"github.com/mia0x75/parserkit/lex"
+	"github.com/mia0x75/parserkit/loc"
 )
+
+func TestJSONTableConstructionAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, column string
+		kind         ast.JSONTableColumnKind
+		pathKeyword  bool
+	}{
+		{"ordinal", "`列` FOR ORDINALITY", ast.JSONTableColumnOrdinality, false},
+		{"path order", "`列` INT PATH '$.x' NULL ON EMPTY ERROR ON ERROR", ast.JSONTableColumnPath, false},
+		{"exists order", "`列` INT EXISTS PATH '$.x' DEFAULT -1 ON ERROR NULL ON EMPTY", ast.JSONTableColumnExists, false},
+		{"nested path", "NESTED PATH '$.x' COLUMNS (`列` INT PATH '$')", ast.JSONTableColumnNested, true},
+		{"nested bare", "NESTED '$.x' COLUMNS (`列` INT PATH '$')", ast.JSONTableColumnNested, false},
+		{"empty path default", "`列` VARCHAR(10) PATH '' DEFAULT 'missing' ON EMPTY", ast.JSONTableColumnPath, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			from := "JSON_TABLE(?, '$' COLUMNS (" + tc.column + "))"
+			sql := "SELECT ? FROM " + from + " AS jt"
+			p := parserpkg.New()
+			node, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := restoreStmt(t, node)
+			if _, err := p.ParseOneStmt("SELECT ? FROM JSON_TABLE(?, '$' COLUMNS ("); err == nil {
+				t.Fatal("accepted incomplete JSON_TABLE columns")
+			}
+			recovered, err := p.ParseOneStmt("SELECT ?")
+			if err != nil || recovered.(*ast.SelectStmt).Fields.Items[0].Expr.(*ast.ParamMarkerExpr).Index != 0 {
+				t.Fatalf("parser did not recover with reset parameters: %v", err)
+			}
+			source := locateTableSource(t, node, loc.ByteOffset(strings.Index(sql, "JSON_TABLE")))
+			table := source.Source.(*ast.JSONTable)
+			if table.Path != "$" || len(table.Columns) != 1 || table.Expr.(*ast.ParamMarkerExpr).Index != 1 {
+				t.Fatalf("table=%#v", table)
+			}
+			if raw, err := table.Span().Slice(sql); err != nil || raw != from {
+				t.Fatalf("table raw=%q, want %q, error=%v", raw, from, err)
+			}
+			column := table.Columns[0]
+			if column.Kind != tc.kind || column.PathKeyword != tc.pathKeyword {
+				t.Fatalf("column=%#v", column)
+			}
+			if raw, err := column.Span().Slice(sql); err != nil || raw != tc.column {
+				t.Fatalf("column raw=%q, want %q, error=%v", raw, tc.column, err)
+			}
+			if tc.kind == ast.JSONTableColumnNested {
+				if column.Name.Present() || column.Name.Span.Valid() || len(column.Columns) != 1 || column.Columns[0].Name.Name != "列" {
+					t.Fatalf("nested column=%#v", column)
+				}
+			} else if column.Name.Name != "列" || column.Name.Raw != "`列`" || column.Name.Quote != lex.QuoteBacktick {
+				t.Fatalf("column name=%#v", column.Name)
+			}
+			if column.Name.Present() {
+				if raw, err := column.Name.Span.Slice(sql); err != nil || raw != "`列`" {
+					t.Fatalf("name raw=%q error=%v", raw, err)
+				}
+			}
+			if tc.name == "path order" || tc.name == "exists order" {
+				if len(column.Behaviors) != 2 {
+					t.Fatalf("behaviors=%#v", column.Behaviors)
+				}
+				first, second := column.Behaviors[0], column.Behaviors[1]
+				wantFirst, wantSecond := "NULL ON EMPTY", "ERROR ON ERROR"
+				if tc.name == "path order" {
+					if first.Kind != ast.JSONTableBehaviorNull || first.On != ast.JSONTableBehaviorOnEmpty || second.Kind != ast.JSONTableBehaviorError || second.On != ast.JSONTableBehaviorOnError {
+						t.Fatalf("behavior order=%#v %#v", first, second)
+					}
+				} else {
+					wantFirst, wantSecond = "DEFAULT -1 ON ERROR", "NULL ON EMPTY"
+					if first.Kind != ast.JSONTableBehaviorDefault || first.On != ast.JSONTableBehaviorOnError || second.Kind != ast.JSONTableBehaviorNull || second.On != ast.JSONTableBehaviorOnEmpty {
+						t.Fatalf("behavior order=%#v %#v", first, second)
+					}
+					if raw, err := first.Value.Span().Slice(sql); err != nil || raw != "-1" {
+						t.Fatalf("default value raw=%q error=%v", raw, err)
+					}
+				}
+				for i, want := range []string{wantFirst, wantSecond} {
+					if raw, err := column.Behaviors[i].Span().Slice(sql); err != nil || raw != want {
+						t.Fatalf("behavior raw=%q, want %q, error=%v", raw, want, err)
+					}
+				}
+			}
+			if got := restoreStmt(t, node); got != before {
+				t.Fatalf("retained JSON_TABLE changed: %q, want %q", got, before)
+			}
+		})
+	}
+}
 
 // https://mariadb.com/docs/server/reference/sql-structure/operators/comparison-operators/is-json
 func TestISJSONModifiers(t *testing.T) {
