@@ -421,3 +421,166 @@ func parseRoleName(
 	*output = inputIdentifierToken
 	return true
 }
+
+func appendRoleUsers(users []*auth.UserIdentity, roles []*auth.RoleIdentity) []*auth.UserIdentity {
+	for _, role := range roles {
+		users = append(users, &auth.UserIdentity{Username: role.Username, Hostname: role.Hostname})
+	}
+	return users
+}
+
+func optionalUserAuth(input interface{}) *ast.AuthOption {
+	if input != nil {
+		return input.(*ast.AuthOption)
+	}
+	return nil
+}
+
+func scopeVariableAssignments(assignments []*ast.VariableAssignment, scope ast.VariableScope, system bool) []*ast.VariableAssignment {
+	for _, assignment := range assignments {
+		if assignment.Target != nil {
+			if system {
+				assignment.Target.Kind = ast.VariableTargetSystem
+			}
+			assignment.Target.Scope = scope
+			assignment.Target.ScopeExplicit = true
+		}
+	}
+	return assignments
+}
+
+func defaultSetSystemScope(target *ast.VariableTarget) *ast.VariableTarget {
+	if !target.ScopeExplicit {
+		target.Scope, target.ScopeExplicit = ast.VariableScopeSession, true
+	}
+	return target
+}
+
+func oneShotTransactionAssignments(assignments []*ast.VariableAssignment) []*ast.VariableAssignment {
+	for i := 0; i < len(assignments); i++ {
+		if assignments[i].Target != nil && len(assignments[i].Target.Name.Parts) == 1 && assignments[i].Target.Name.Parts[0].Name == "tx_isolation" {
+			// This special session variable applies isolation to one transaction.
+			assignments[i].Target.Name.Parts[0].Name = "tx_isolation_one_shot"
+		}
+	}
+	return assignments
+}
+
+func firstTransactionCharacteristics(input interface{}) interface{} {
+	if input != nil {
+		return input
+	}
+	return []*ast.VariableAssignment{}
+}
+
+func appendTransactionCharacteristics(left, right interface{}) interface{} {
+	if right != nil {
+		assignments := right.([]*ast.VariableAssignment)
+		return append(left.([]*ast.VariableAssignment), assignments...)
+	}
+	return left
+}
+
+func attachShowFilter(stmt *ast.ShowStmt, filter ast.Node) *ast.ShowStmt {
+	if filter != nil {
+		if pattern, ok := filter.(*ast.PatternLikeExpr); ok && pattern.Expr == nil {
+			stmt.Pattern = pattern
+		} else {
+			stmt.Where = filter.(ast.ExprNode)
+		}
+	}
+	return stmt
+}
+
+func showOptionalRoles(input interface{}) []*auth.RoleIdentity {
+	if input != nil {
+		return input.([]*auth.RoleIdentity)
+	}
+	return nil
+}
+
+func showOptionalLimit(input ast.Node) *ast.Limit {
+	if input != nil {
+		return input.(*ast.Limit)
+	}
+	return nil
+}
+
+func showProfileParts(types, args interface{}, limit ast.Node) ([]int, *int64, *ast.Limit) {
+	var profileTypes []int
+	var profileArgs *int64
+	if types != nil {
+		profileTypes = types.([]int)
+	}
+	if args != nil {
+		profileArgs = args.(*int64)
+	}
+	return profileTypes, profileArgs, showOptionalLimit(limit)
+}
+
+func prepareSQLParts(input interface{}) (string, bool, *ast.VariableExpr) {
+	var text string
+	var present bool
+	var variable *ast.VariableExpr
+	switch value := input.(type) {
+	case string:
+		text, present = value, true
+	case *ast.VariableExpr:
+		variable = value
+	}
+	return text, present, variable
+}
+
+func mergeReplicaStartTail(first, second, options interface{}, channelFirst bool) *ast.ReplicaSuffix {
+	left := first.(*ast.ReplicaSuffix)
+	right := second.(*ast.ReplicaSuffix)
+	suffix, channel := left, right
+	if channelFirst {
+		channel, suffix = left, right
+		suffix.Channel = channel.Channel
+		suffix.HasChannel = true
+		suffix.ChannelBeforeUntil = len(suffix.UntilOptions) != 0 || suffix.UntilAfterGaps
+	} else {
+		suffix.ConnectionOptions = options.([]*ast.ReplicationOption)
+		suffix.Channel = channel.Channel
+		suffix.HasChannel = channel.HasChannel
+	}
+	return suffix
+}
+
+func appendReplicaConnectionOptions(head *ast.ReplicationOption, tails ...interface{}) []*ast.ReplicationOption {
+	options := []*ast.ReplicationOption{head}
+	for _, tail := range tails {
+		options = append(options, tail.([]*ast.ReplicationOption)...)
+	}
+	return options
+}
+
+func selectResetOptions(options []*ast.ResetStmt) *ast.ResetStmt {
+	if len(options) == 1 {
+		return options[0]
+	}
+	return &ast.ResetStmt{Options: options}
+}
+
+func handlerAliasTable(l yyLexer, value string, span loc.Span) *ast.TableName {
+	name := syntaxName(syntaxIdent(l, value, span))
+	table := &ast.TableName{}
+	table.Name = name
+	table.SetSpan(name.Span)
+	return table
+}
+
+func handlerWhereExpr(value ast.Node) ast.ExprNode {
+	if value != nil {
+		return value.(ast.ExprNode)
+	}
+	return nil
+}
+
+func resourceGroupThreadPriority(value interface{}) *int {
+	if value != nil {
+		return value.(*int)
+	}
+	return nil
+}

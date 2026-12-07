@@ -432,3 +432,76 @@ func finishAlterEvent(
 	(*output).SetSpan(productionSpan)
 	return true
 }
+
+func mergeRoutineCharacteristics(characteristics, characteristic *ast.RoutineCharacteristics) *ast.RoutineCharacteristics {
+	if characteristic.LanguageSpecified {
+		characteristics.Language = characteristic.Language
+		characteristics.LanguageSpecified = true
+	}
+	if characteristic.DeterministicSpecified {
+		characteristics.Deterministic = characteristic.Deterministic
+		characteristics.DeterministicSpecified = true
+	}
+	if characteristic.DataAccessSpecified {
+		characteristics.DataAccess = characteristic.DataAccess
+		characteristics.DataAccessSpecified = true
+	}
+	if characteristic.SecuritySpecified {
+		characteristics.Security = characteristic.Security
+		characteristics.SecuritySpecified = true
+	}
+	if characteristic.CommentSpecified {
+		characteristics.Comment = characteristic.Comment
+		characteristics.CommentSpecified = true
+	}
+	return characteristics
+}
+
+func prependSpIfClause(conditions []*ast.IfClause, first *ast.IfClause, firstSpan loc.Span, rest interface{}) []*ast.IfClause {
+	first.SetSpan(firstSpan)
+	conditions = append(conditions, first)
+	return append(conditions, rest.([]*ast.IfClause)...)
+}
+
+func finishSpCaseValue(stmt *ast.CaseStmt, value ast.ExprNode, span loc.Span) *ast.CaseStmt {
+	if value != nil {
+		stmt.Value = value
+	}
+	stmt.SetSpan(span)
+	return stmt
+}
+
+func syntaxSpLocalTarget(l yyLexer, name string, span loc.Span) *ast.VariableTarget {
+	target := &ast.VariableTarget{Name: syntaxName(syntaxIdent(l, name, span)), Kind: ast.VariableTargetLocal, Prefix: ast.VariablePrefixNone}
+	target.SetSpan(span)
+	return target
+}
+
+func finishSpDeclareDefault(stmt *ast.DeclareStmt, value ast.Node, span loc.Span) *ast.DeclareStmt {
+	if value != nil {
+		stmt.Default = value.(ast.ExprNode)
+	}
+	stmt.SetSpan(span)
+	return stmt
+}
+
+func mergeAlterEventClauses(stmt, clause *ast.AlterEventStmt) *ast.AlterEventStmt {
+	if clause.Schedule != nil {
+		stmt.Schedule = clause.Schedule
+	}
+	if clause.OnCompletion {
+		stmt.OnCompletion = true
+		stmt.Preserve = clause.Preserve
+	}
+	if clause.Status != ast.EventStatusDefault {
+		stmt.Status = clause.Status
+	}
+	if clause.CommentSpecified {
+		stmt.Comment = clause.Comment
+		stmt.CommentSpecified = true
+	}
+	if clause.RenameName != nil {
+		stmt.RenameName = clause.RenameName
+	}
+	return stmt
+}

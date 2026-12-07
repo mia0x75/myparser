@@ -1099,3 +1099,23 @@ func buildReplaceStatement(
 	*output = stmt
 	return true
 }
+
+func cachePartitionEntry(input ast.Node, inputPartitions, indexes interface{}, partitionSpan, indexSpan loc.Span) *ast.CacheIndexTable {
+	table := input.(*ast.TableName)
+	partitions := inputPartitions.([]lex.Ident)
+	table.PartitionNames = partitions
+	table.SetSpan(loc.Cover(table.Span(), partitionSpan))
+	entry := &ast.CacheIndexTable{Table: table, PartitionAll: len(partitions) == 0, IndexNames: indexes.([]lex.Ident)}
+	entry.SetSpan(loc.Cover(table.Span(), indexSpan))
+	return entry
+}
+
+func loadPartitionEntry(input ast.Node, inputPartitions, indexes, ignore interface{}, partitionSpan, productionSpan loc.Span) *ast.LoadIndexTable {
+	table := input.(*ast.TableName)
+	partitions := inputPartitions.([]lex.Ident)
+	table.PartitionNames = partitions
+	table.SetSpan(loc.Cover(table.Span(), partitionSpan))
+	entry := &ast.LoadIndexTable{Table: table, PartitionAll: len(partitions) == 0, IndexNames: indexes.([]lex.Ident), IgnoreLeaves: ignore.(bool)}
+	entry.SetSpan(loc.Span{Start: table.Span().Start, End: productionSpan.End})
+	return entry
+}
