@@ -1059,14 +1059,21 @@ func attachProcedureAnalyseStatement(
 	inputStatement ast.StmtNode,
 	inputProcedureAnalyseClause ast.Node,
 	inputOptSelectLock interface{},
+	productionSpan loc.Span,
 	output *ast.StmtNode,
 
 ) bool {
 	stmt := inputStatement
+	if inner, ok := stmt.(*ast.QueryTailStmt); ok && inner.Parenthesized {
+		stmt = &ast.QueryTailStmt{
+			BaseQueryTailStmt: pkast.BaseQueryTailStmt{Query: inner},
+		}
+	}
 	if err := attachProcedureAnalyse(stmt, inputProcedureAnalyseClause.(*ast.ProcedureAnalyseClause), inputOptSelectLock); err != nil {
 		yyAppendErr(yylex, yyErrorf(yylex, "%v", err))
 		return false
 	}
+	stmt.SetSpan(productionSpan)
 	*output = stmt
 	return true
 }

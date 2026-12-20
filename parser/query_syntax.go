@@ -113,6 +113,24 @@ func parenQueryTail(query ast.QueryNode, tail parenQueryTailShape) *ast.QueryTai
 	return out
 }
 
+func parenthesizedQuery(sub *ast.SubqueryExpr, productionSpan loc.Span) *ast.QueryTailStmt {
+	if sub == nil {
+		return nil
+	}
+	query := parenQueryTail(sub.Query, parenQueryTailShape{})
+	query.SetSpan(productionSpan)
+	return query
+}
+
+func withClauseParenthesizedSelect(clause *ast.WithClause, query ast.QueryNode, productionSpan loc.Span) *ast.QueryTailStmt {
+	outer := &ast.QueryTailStmt{
+		BaseQueryTailStmt: pkast.BaseQueryTailStmt{Query: query},
+		With:              clause,
+	}
+	outer.SetSpan(productionSpan)
+	return outer
+}
+
 func moveSelectPagination(set *ast.SetOprStmt, last *ast.SelectStmt) error {
 	var orderBy *ast.OrderByClause
 	if last.OrderBy != nil {
@@ -154,41 +172,11 @@ func newJoinExpr(span loc.Span, base pkast.BaseJoinExpr) *ast.JoinExpr {
 	return n
 }
 
-// withClauseSelect attaches the common table expression clause to the head
-// query of a WITH statement without duplicating the clause on a nested level.
-func withClauseSelect(clause *ast.WithClause, query ast.QueryNode) ast.QueryNode {
-	switch target := query.(type) {
-	case *ast.SelectStmt:
-		if target.With == nil {
-			target.With = clause
-			return target
-		}
-	case *ast.SetOprStmt:
-		if target.With == nil {
-			target.With = clause
-			return target
-		}
-	case *ast.QueryTailStmt:
-		if target.With == nil {
-			target.With = clause
-			return target
-		}
-	}
-	outer := parenQueryTail(query, parenQueryTailShape{})
-	outer.With = clause
-	return outer
-}
-
 // setOprQueryFromSubSelect preserves explicit grouping for a set-operation
 // operand without using a collection node as a fake one-operand query.
 func setOprQueryFromSubSelect(sub *ast.SubqueryExpr) ast.QueryNode {
 	if sub == nil {
 		return nil
 	}
-	query := sub.Query
-	group := &ast.QueryTailStmt{
-		BaseQueryTailStmt: pkast.BaseQueryTailStmt{Query: query, Parenthesized: true},
-	}
-	group.SetSpan(sub.Span())
-	return group
+	return parenthesizedQuery(sub, sub.Span())
 }

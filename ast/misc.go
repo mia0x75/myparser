@@ -128,8 +128,9 @@ func (n *AuthOption) Restore(ctx *format.RestoreCtx) error {
 type ExplainForStmt struct {
 	stmtNode
 
-	Format       string
-	ConnectionID uint64
+	Format         string
+	FormatExplicit bool
+	ConnectionID   uint64
 }
 
 // Restore implements Node interface.
@@ -138,10 +139,12 @@ func (n *ExplainForStmt) Restore(ctx *format.RestoreCtx) error {
 		return nilRestoreError("ExplainForStmt")
 	}
 	ctx.WriteKeyword("EXPLAIN ")
-	ctx.WriteKeyword("FORMAT ")
-	ctx.WritePlain("= ")
-	ctx.WriteString(n.Format)
-	ctx.WritePlain(" ")
+	if n.FormatExplicit {
+		ctx.WriteKeyword("FORMAT ")
+		ctx.WritePlain("= ")
+		ctx.WriteString(n.Format)
+		ctx.WritePlain(" ")
+	}
 	ctx.WriteKeyword("FOR ")
 	ctx.WriteKeyword("CONNECTION ")
 	ctx.WritePlain(strconv.FormatUint(n.ConnectionID, 10))
@@ -167,11 +170,12 @@ func (n *ExplainForStmt) Accept(v Visitor) (Node, bool) {
 type ExplainStmt struct {
 	stmtNode
 
-	Stmt       StmtNode
-	Format     string
-	Analyze    bool
-	Extended   bool
-	Partitions bool
+	Stmt           StmtNode
+	Format         string
+	FormatExplicit bool
+	Analyze        bool
+	Extended       bool
+	Partitions     bool
 	// AnalyzeOnly records MariaDB's standalone ANALYZE statement.
 	AnalyzeOnly bool
 	// Into records MySQL's EXPLAIN FORMAT=JSON INTO @var clause.
@@ -211,7 +215,7 @@ func (n *ExplainStmt) Restore(ctx *format.RestoreCtx) error {
 		ctx.WriteKeyword("EXTENDED ")
 	} else if n.Partitions {
 		ctx.WriteKeyword("PARTITIONS ")
-	} else if !n.Analyze || n.Format != "row" {
+	} else if n.FormatExplicit {
 		ctx.WriteKeyword("FORMAT ")
 		ctx.WritePlain("= ")
 		ctx.WriteString(n.Format)

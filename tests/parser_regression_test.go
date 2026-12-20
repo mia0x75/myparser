@@ -964,7 +964,7 @@ func TestDMLStmt(t *testing.T) {
 		{"select 1 as a from dual where 1 < any (select 2) order by a", true, "SELECT 1 AS `a` FROM DUAL WHERE 1<ANY (SELECT 2) ORDER BY `a`"},
 		{"select 1 order by 1", true, "SELECT 1 ORDER BY 1"},
 
-		{`(select 1);`, true, "SELECT 1"},
+		{`(select 1);`, true, "(SELECT 1)"},
 
 		{`SELECT /*!40001 SQL_NO_CACHE */ * FROM test WHERE 1 limit 0, 2000;`, true, "SELECT SQL_NO_CACHE * FROM `test` WHERE 1 LIMIT 0,2000"},
 
@@ -2482,7 +2482,7 @@ func TestInsertOptimizerHint(t *testing.T) {
 		{"INSERT /*+ SET_VAR(time_zone = 'UTC') */ t1 VALUES (1)", "INSERT INTO `t1` VALUES (1)"},
 		{"REPLACE /*+ NO_ICP(t2@qb1) */ INTO t1 VALUES (1)", "REPLACE INTO `t1` VALUES (1)"},
 		{"REPLACE /*+ test */ LOW_PRIORITY INTO t1 VALUES (1)", "REPLACE LOW_PRIORITY INTO `t1` VALUES (1)"},
-		{"EXPLAIN REPLACE /*+ test */ INTO t1 VALUES (10, 10)", "EXPLAIN FORMAT = 'row' REPLACE INTO `t1` VALUES (10,10)"},
+		{"EXPLAIN REPLACE /*+ test */ INTO t1 VALUES (10, 10)", "EXPLAIN REPLACE INTO `t1` VALUES (10,10)"},
 	}
 	parser := parserpkg.New()
 	for _, tt := range tests {
@@ -3209,12 +3209,12 @@ func TestInsertStatementMemoryAllocation(t *testing.T) {
 
 func TestExplain(t *testing.T) {
 	table := []testCase{
-		{"explain select c1 from t1", true, "EXPLAIN FORMAT = 'row' SELECT `c1` FROM `t1`"},
-		{"explain delete t1, t2 from t1 inner join t2 inner join t3 where t1.id=t2.id and t2.id=t3.id;", true, "EXPLAIN FORMAT = 'row' DELETE `t1`,`t2` FROM (`t1` JOIN `t2`) JOIN `t3` WHERE `t1`.`id`=`t2`.`id` AND `t2`.`id`=`t3`.`id`"},
-		{"explain insert into t values (1), (2), (3)", true, "EXPLAIN FORMAT = 'row' INSERT INTO `t` VALUES (1),(2),(3)"},
-		{"explain replace into foo values (1 || 2)", true, "EXPLAIN FORMAT = 'row' REPLACE INTO `foo` VALUES (1 OR 2)"},
-		{"explain update t set id = id + 1 order by id desc;", true, "EXPLAIN FORMAT = 'row' UPDATE `t` SET `id`=`id`+1 ORDER BY `id` DESC"},
-		{"explain select c1 from t1 union (select c2 from t2) limit 1, 1", true, "EXPLAIN FORMAT = 'row' SELECT `c1` FROM `t1` UNION (SELECT `c2` FROM `t2`) LIMIT 1,1"},
+		{"explain select c1 from t1", true, "EXPLAIN SELECT `c1` FROM `t1`"},
+		{"explain delete t1, t2 from t1 inner join t2 inner join t3 where t1.id=t2.id and t2.id=t3.id;", true, "EXPLAIN DELETE `t1`,`t2` FROM (`t1` JOIN `t2`) JOIN `t3` WHERE `t1`.`id`=`t2`.`id` AND `t2`.`id`=`t3`.`id`"},
+		{"explain insert into t values (1), (2), (3)", true, "EXPLAIN INSERT INTO `t` VALUES (1),(2),(3)"},
+		{"explain replace into foo values (1 || 2)", true, "EXPLAIN REPLACE INTO `foo` VALUES (1 OR 2)"},
+		{"explain update t set id = id + 1 order by id desc;", true, "EXPLAIN UPDATE `t` SET `id`=`id`+1 ORDER BY `id` DESC"},
+		{"explain select c1 from t1 union (select c2 from t2) limit 1, 1", true, "EXPLAIN SELECT `c1` FROM `t1` UNION (SELECT `c2` FROM `t2`) LIMIT 1,1"},
 		{`explain format = "row" select c1 from t1 union (select c2 from t2) limit 1, 1`, true, "EXPLAIN FORMAT = 'row' SELECT `c1` FROM `t1` UNION (SELECT `c2` FROM `t2`) LIMIT 1,1"},
 		{"DESC SCHE.TABL", true, "DESC `SCHE`.`TABL`"},
 		{"DESC SCHE.TABL COLUM", true, "DESC `SCHE`.`TABL` `COLUM`"},
@@ -3223,9 +3223,9 @@ func TestExplain(t *testing.T) {
 		{"EXPLAIN FORMAT = 'dot' SELECT 1", true, "EXPLAIN FORMAT = 'dot' SELECT 1"},
 		{"EXPLAIN FORMAT = 'row' SELECT 1", true, "EXPLAIN FORMAT = 'row' SELECT 1"},
 		{"EXPLAIN FORMAT = 'ROW' SELECT 1", true, "EXPLAIN FORMAT = 'ROW' SELECT 1"},
-		{"EXPLAIN SELECT 1", true, "EXPLAIN FORMAT = 'row' SELECT 1"},
-		{"EXPLAIN FOR CONNECTION 1", true, "EXPLAIN FORMAT = 'row' FOR CONNECTION 1"},
-		{"EXPLAIN FOR connection 42", true, "EXPLAIN FORMAT = 'row' FOR CONNECTION 42"},
+		{"EXPLAIN SELECT 1", true, "EXPLAIN SELECT 1"},
+		{"EXPLAIN FOR CONNECTION 1", true, "EXPLAIN FOR CONNECTION 1"},
+		{"EXPLAIN FOR connection 42", true, "EXPLAIN FOR CONNECTION 42"},
 		{"EXPLAIN FORMAT = 'dot' FOR CONNECTION 1", true, "EXPLAIN FORMAT = 'dot' FOR CONNECTION 1"},
 		{"EXPLAIN FORMAT = 'row' FOR connection 1", true, "EXPLAIN FORMAT = 'row' FOR CONNECTION 1"},
 	}
@@ -4819,8 +4819,8 @@ func TestExplainIntoAndSchemaClauses(t *testing.T) {
 	for _, tt := range []struct {
 		sql, want string
 	}{
-		{"EXPLAIN INTO @v SELECT 1", "EXPLAIN FORMAT = 'row' INTO @`v` SELECT 1"},
-		{"EXPLAIN FOR SCHEMA s1 SELECT 1", "EXPLAIN FORMAT = 'row' FOR SCHEMA `s1` SELECT 1"},
+		{"EXPLAIN INTO @v SELECT 1", "EXPLAIN INTO @`v` SELECT 1"},
+		{"EXPLAIN FOR SCHEMA s1 SELECT 1", "EXPLAIN FOR SCHEMA `s1` SELECT 1"},
 		{"EXPLAIN ANALYZE FORMAT=JSON SELECT 1", "EXPLAIN ANALYZE FORMAT = 'json' SELECT 1"},
 		{"EXPLAIN ANALYZE FORMAT=TREE DELETE FROM t WHERE a = 1", "EXPLAIN ANALYZE FORMAT = 'tree' DELETE FROM `t` WHERE `a`=1"},
 		{"EXPLAIN FORMAT=JSON INTO @v SELECT 1", "EXPLAIN FORMAT = 'json' INTO @`v` SELECT 1"},
@@ -4840,7 +4840,7 @@ func TestExplainIntoAndSchemaClauses(t *testing.T) {
 		})
 	}
 	explain := mustParseOne(t, "EXPLAIN FORMAT=JSON INTO @v FOR SCHEMA s1 SELECT 1").(*ast.ExplainStmt)
-	if explain.Into == nil || explain.Schema.Name != "s1" || explain.Format != "json" {
+	if explain.Into == nil || explain.Schema.Name != "s1" || explain.Format != "json" || !explain.FormatExplicit {
 		t.Fatalf("EXPLAIN AST: %#v", explain)
 	}
 	for _, sql := range []string{"EXPLAIN ANALYZE INTO @v SELECT 1", "EXPLAIN FOR CONNECTION 1 FOR SCHEMA s1"} {
@@ -4889,6 +4889,39 @@ func TestExplainIntoVisitor(t *testing.T) {
 			}
 			if got := restoreStmt(t, stmt); got != tt.want {
 				t.Fatalf("got %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExplainFormatNestedRestore(t *testing.T) {
+	for _, tt := range []struct {
+		name, sql, want string
+	}{
+		{
+			name: "set statement default",
+			sql:  "SET STATEMENT max_statement_time=1 FOR EXPLAIN SELECT 1",
+			want: "SET STATEMENT `max_statement_time`=1 FOR EXPLAIN SELECT 1",
+		},
+		{
+			name: "set statement explicit",
+			sql:  "SET STATEMENT max_statement_time=1 FOR EXPLAIN FORMAT=JSON SELECT 1",
+			want: "SET STATEMENT `max_statement_time`=1 FOR EXPLAIN FORMAT = 'json' SELECT 1",
+		},
+		{
+			name: "stored procedure default",
+			sql:  "CREATE PROCEDURE p() BEGIN SET STATEMENT max_statement_time=1 FOR EXPLAIN SELECT 1; END",
+			want: "CREATE DEFINER = CURRENT_USER PROCEDURE `p`() BEGIN\n  SET STATEMENT `max_statement_time`=1 FOR EXPLAIN SELECT 1;\nEND",
+		},
+		{
+			name: "stored procedure explicit",
+			sql:  "CREATE PROCEDURE p() BEGIN SET STATEMENT max_statement_time=1 FOR EXPLAIN FORMAT=JSON SELECT 1; END",
+			want: "CREATE DEFINER = CURRENT_USER PROCEDURE `p`() BEGIN\n  SET STATEMENT `max_statement_time`=1 FOR EXPLAIN FORMAT = 'json' SELECT 1;\nEND",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := restoreStmt(t, mustParseOne(t, tt.sql)); got != tt.want {
+				t.Fatalf("Restore = %q, want %q", got, tt.want)
 			}
 		})
 	}

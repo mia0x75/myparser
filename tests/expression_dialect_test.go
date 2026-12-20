@@ -12,6 +12,103 @@ import (
 	pkast "github.com/mia0x75/parserkit/ast"
 )
 
+func TestMODSourceContract(t *testing.T) {
+	type source struct{ root, left, right string }
+	for _, tc := range []struct {
+		name, sql, restored string
+		mode                mysql.SQLMode
+		roots               []source
+		params              int
+	}{
+		{name: "simple", sql: "SELECT MOD(5,3)", restored: "SELECT 5%3", roots: []source{{"MOD(5,3)", "5", "3"}}},
+		{name: "spaced", sql: "SELECT MOD (5,3)", restored: "SELECT 5%3", roots: []source{{"MOD (5,3)", "5", "3"}}},
+		{name: "block comment", sql: "/*é*/ SELECT MOD /*中*/ (5,3)", restored: "SELECT 5%3", roots: []source{{"MOD /*中*/ (5,3)", "5", "3"}}},
+		{name: "line comment", sql: "SELECT MOD -- source\n(5,3)", restored: "SELECT 5%3", roots: []source{{"MOD -- source\n(5,3)", "5", "3"}}},
+		{name: "hash comment", sql: "SELECT MOD # source\n(5,3)", restored: "SELECT 5%3", roots: []source{{"MOD # source\n(5,3)", "5", "3"}}},
+		{name: "nested", sql: "SELECT MOD(MOD(8,3),2)", restored: "SELECT 8%3%2", roots: []source{{"MOD(MOD(8,3),2)", "MOD(8,3)", "2"}, {"MOD(8,3)", "8", "3"}}},
+		{name: "repeated", sql: "SELECT MOD(5,3), MOD(5,3)", restored: "SELECT 5%3,5%3", roots: []source{{"MOD(5,3)", "5", "3"}, {"MOD(5,3)", "5", "3"}}},
+		{name: "enclosing addition", sql: "SELECT 1 + MOD(5,3)", restored: "SELECT 1+5%3", roots: []source{{"MOD(5,3)", "5", "3"}}},
+		{name: "grouped operands", sql: "SELECT MOD((5+2),(3))", restored: "SELECT (5+2)%(3)", roots: []source{{"MOD((5+2),(3))", "(5+2)", "(3)"}}},
+		{name: "parameters", sql: "SELECT MOD(?, ?)", restored: "SELECT ?%?", roots: []source{{"MOD(?, ?)", "?", "?"}}, params: 2},
+		{name: "quoted mode", sql: "SELECT MOD(\"列\", ?)", restored: "SELECT `列`%?", mode: mysql.ModeANSIQuotes, roots: []source{{"MOD(\"列\", ?)", "\"列\"", "?"}}, params: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := parser.New()
+			p.SetSQLMode(tc.mode)
+			p.EnableWindowFunc(true)
+			statements, warnings, err := p.ParseWithWarnings(tc.sql)
+			if err != nil || len(statements) != 1 || len(warnings) != 0 {
+				t.Fatalf("parse statements=%d warnings=%v error=%v", len(statements), warnings, err)
+			}
+			stmt := statements[0]
+			var roots []*dialectast.BinaryOperationExpr
+			params := 0
+			if _, ok := stmt.Accept(syntaxVisitor{enter: func(node dialectast.Node) (dialectast.Node, bool) {
+				if binary, ok := node.(*dialectast.BinaryOperationExpr); ok && binary.Op == pkast.Operator(opcode.Mod) {
+					roots = append(roots, binary)
+				}
+				if parameter, ok := node.(*dialectast.ParamMarkerExpr); ok {
+					if parameter.Index != params {
+						t.Errorf("parameter index=%d want=%d", parameter.Index, params)
+					}
+					params++
+				}
+				return node, false
+			}}); !ok || len(roots) != len(tc.roots) || params != tc.params {
+				t.Fatalf("traversal ok=%v roots=%d/%d params=%d/%d", ok, len(roots), len(tc.roots), params, tc.params)
+			}
+			searchFrom := 0
+			for i, root := range roots {
+				start := strings.Index(tc.sql[searchFrom:], tc.roots[i].root) + searchFrom
+				span := root.Span()
+				if raw, err := span.Slice(tc.sql); err != nil || raw != tc.roots[i].root || int(span.Start) != start || int(span.End) != start+len(tc.roots[i].root) {
+					t.Errorf("MOD root[%d] span=%v raw=%q want=[%d,%d) %q error=%v", i, span, raw, start, start+len(tc.roots[i].root), tc.roots[i].root, err)
+				}
+				searchFrom = start + 1
+				for j, child := range []dialectast.ExprNode{root.Left, root.Right} {
+					if child == nil {
+						t.Fatal("MOD lost an operand")
+					}
+					if inner, ok := child.(*dialectast.BinaryOperationExpr); ok && inner.Op == pkast.Operator(opcode.Mod) {
+						continue
+					}
+					want := []string{tc.roots[i].left, tc.roots[i].right}[j]
+					if raw, err := child.Span().Slice(tc.sql); err != nil || raw != want {
+						t.Fatalf("MOD[%d] child[%d]=%q want=%q error=%v", i, j, raw, want, err)
+					}
+				}
+				left, right := root.Left, root.Right
+				replacement := *root
+				visited, ok := root.Accept(syntaxVisitor{enter: func(node dialectast.Node) (dialectast.Node, bool) {
+					if node == root {
+						return &replacement, false
+					}
+					return node, false
+				}})
+				if !ok || visited != &replacement || replacement.Left != left || replacement.Right != right {
+					t.Fatal("MOD owner Visitor replacement or child identity changed")
+				}
+				assertVisitorControls(t, root, func(node dialectast.Node) bool { return node == left || node == right })
+			}
+			if got := restoreStmt(t, stmt); got != tc.restored {
+				t.Fatalf("Restore=%q want=%q", got, tc.restored)
+			}
+			t.Logf("mod-contract restore %q => %q", tc.sql, tc.restored)
+			if _, err := p.ParseOneStmt("SELECT MOD(1,"); err == nil {
+				t.Fatal("accepted incomplete MOD")
+			} else {
+				t.Logf("mod-contract error %q", err.Error())
+			}
+			if _, err := p.ParseOneStmt("SELECT MOD(2,1)"); err != nil {
+				t.Fatal(err)
+			}
+			if got := restoreStmt(t, stmt); got != tc.restored {
+				t.Fatalf("parser reuse changed retained MOD: %q", got)
+			}
+		})
+	}
+}
+
 func TestParseMySQLUnknownNullCompatibility(t *testing.T) {
 	const sql = "SELECT a IS UNKNOWN, a IS NOT UNKNOWN"
 	stmt := mustParseOne(t, sql).(*dialectast.SelectStmt)
@@ -806,18 +903,66 @@ func TestNamesVariablesConstructionAndReuse(t *testing.T) {
 	}
 }
 
+func TestParenthesizedDefaultSpanAndReuse(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, child string
+		end              int
+	}{
+		{name: "arithmetic", raw: "(1 + 2)", child: "1 + 2", end: 37},
+		{name: "nested", raw: "((1 + 2))", child: "(1 + 2)", end: 39},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := parser.New()
+			sql := "CREATE TABLE t (a INT DEFAULT " + tc.raw + ")"
+			n, err := p.ParseOneStmt(sql)
+			if err != nil {
+				t.Fatal(err)
+			}
+			column := n.(*dialectast.CreateTableStmt).Columns[0].(*dialectast.ColumnDef)
+			if len(column.Options) != 1 || column.Options[0].Tp != dialectast.ColumnOptionDefaultValue {
+				t.Fatalf("column options = %#v", column.Options)
+			}
+			expr, ok := column.Options[0].Expr.(*dialectast.ParenthesesExpr)
+			if !ok || expr.Expr == nil {
+				t.Fatalf("default expression = %#v", column.Options[0].Expr)
+			}
+			if !expr.Span().Valid() || expr.Span().Start != 30 || int(expr.Span().End) != tc.end {
+				t.Fatalf("parenthesized default span = %v, want [30,%d)", expr.Span(), tc.end)
+			}
+			if got, err := expr.Span().Slice(sql); err != nil || got != tc.raw {
+				t.Fatalf("default raw=%q want=%q error=%v", got, tc.raw, err)
+			}
+			if got, err := expr.Expr.Span().Slice(sql); err != nil || got != tc.child {
+				t.Fatalf("default child raw=%q want=%q error=%v", got, tc.child, err)
+			}
+			before, beforeSpan, childText := restoreStmt(t, n), expr.Span(), expr.Expr.Text()
+			if _, err := p.ParseOneStmt("CREATE TABLE broken (a INT DEFAULT (1 +))"); err == nil {
+				t.Fatal("accepted an incomplete parenthesized default")
+			}
+			if _, err := p.ParseOneStmt("SELECT (3 + 4)"); err != nil {
+				t.Fatal(err)
+			}
+			if restoreStmt(t, n) != before || expr.Span() != beforeSpan || expr.Expr.Text() != childText {
+				t.Fatal("parser reuse changed retained parenthesized default")
+			}
+		})
+	}
+}
+
 func TestDefaultCastConstructionAndReuse(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw, value, typeName, typeRaw string
 		modifiers                           []string
+		end                                 int
 	}{
-		{name: "float", raw: "CAST(0.671437 AS FLOAT)", value: "0.671437", typeName: "FLOAT", typeRaw: "FLOAT"},
-		{name: "signed", raw: "CAST(1 AS SIGNED)", value: "1", typeName: "SIGNED", typeRaw: "SIGNED"},
-		{name: "decimal modifiers", raw: "CAST(1 AS DECIMAL(10, 2))", value: "1", typeName: "DECIMAL", typeRaw: "DECIMAL(10, 2)", modifiers: []string{"10", "2"}},
+		{name: "mariadb-12.3-032443", raw: "CAST(0.671437 AS FLOAT)", value: "0.671437", typeName: "FLOAT", typeRaw: "FLOAT", end: 56},
+		{name: "spaced cast", raw: "CAST (0.671437 AS FLOAT)", value: "0.671437", typeName: "FLOAT", typeRaw: "FLOAT", end: 57},
+		{name: "signed", raw: "CAST(1 AS SIGNED)", value: "1", typeName: "SIGNED", typeRaw: "SIGNED", end: 50},
+		{name: "decimal modifiers", raw: "CAST(1 AS DECIMAL(10, 2))", value: "1", typeName: "DECIMAL", typeRaw: "DECIMAL(10, 2)", modifiers: []string{"10", "2"}, end: 58},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := parser.New()
-			sql := "CREATE TABLE t (c FLOAT DEFAULT " + tc.raw + ")"
+			sql := "CREATE TABLE t1 (a FLOAT DEFAULT " + tc.raw + ")"
 			n, err := p.ParseOneStmt(sql)
 			if err != nil {
 				t.Fatal(err)
@@ -830,8 +975,11 @@ func TestDefaultCastConstructionAndReuse(t *testing.T) {
 			if !ok || cast.FunctionType != dialectast.CastFunction || cast.Expr == nil || cast.Type == nil {
 				t.Fatalf("default cast = %#v", column.Options[0].Expr)
 			}
-			if cast.Span().Valid() {
-				t.Fatalf("default cast unexpectedly gained a root span: %v", cast.Span())
+			if !cast.Span().Valid() || cast.Span().Start != 33 || int(cast.Span().End) != tc.end {
+				t.Fatalf("default cast span = %v, want [33,%d)", cast.Span(), tc.end)
+			}
+			if got, err := cast.Span().Slice(sql); err != nil || got != tc.raw {
+				t.Fatalf("default cast raw=%q want=%q error=%v", got, tc.raw, err)
 			}
 			if got, err := cast.Expr.Span().Slice(sql); err != nil || got != tc.value {
 				t.Fatalf("cast operand raw=%q want=%q error=%v", got, tc.value, err)
@@ -853,6 +1001,7 @@ func TestDefaultCastConstructionAndReuse(t *testing.T) {
 				}
 			}
 			before := restoreStmt(t, n)
+			beforeSpan := cast.Span()
 			if _, err := p.ParseOneStmt("CREATE TABLE broken (c FLOAT DEFAULT CAST(1 AS))"); err == nil {
 				t.Fatal("accepted an incomplete default CAST")
 			}
@@ -861,6 +1010,9 @@ func TestDefaultCastConstructionAndReuse(t *testing.T) {
 			}
 			if restoreStmt(t, n) != before {
 				t.Fatal("parser reuse changed the retained default cast")
+			}
+			if cast.Span() != beforeSpan {
+				t.Fatal("parser reuse changed the retained default cast span")
 			}
 		})
 	}
@@ -1046,7 +1198,14 @@ func TestDateIntervalExpressionConstructionAndReuse(t *testing.T) {
 		{
 			name:     "interval first addition",
 			sql:      "SELECT INTERVAL 3 DAY + '2020-01-02'",
-			function: "DATE_ADD", expression: "INTERVAL 3 DAY + '2020-01-02'", unit: "DAY", unitSpan: "3",
+			function: "DATE_ADD", expression: "INTERVAL 3 DAY + '2020-01-02'", unit: "DAY", unitSpan: "DAY",
+			restored:      "SELECT INTERVAL 3 DAY + '2020-01-02'",
+			intervalFirst: true,
+		},
+		{
+			name:     "interval first with multibyte comments",
+			sql:      "SELECT /*前*/ INTERVAL 3 /*中*/ DAY + '2020-01-02'",
+			function: "DATE_ADD", expression: "INTERVAL 3 /*中*/ DAY + '2020-01-02'", unit: "DAY", unitSpan: "DAY",
 			restored:      "SELECT INTERVAL 3 DAY + '2020-01-02'",
 			intervalFirst: true,
 		},
@@ -1110,6 +1269,48 @@ func TestDateIntervalExpressionConstructionAndReuse(t *testing.T) {
 			}
 			if restoreStmt(t, n) != before {
 				t.Fatal("parser reuse changed the retained date/interval expression")
+			}
+		})
+	}
+}
+
+func TestWeightStringExplicitPlusSpan(t *testing.T) {
+	for _, tc := range []struct {
+		name, sql, restored string
+		plus                bool
+	}{
+		{name: "explicit plus", sql: "SELECT WEIGHT_STRING('a', +1, 2, 0)", restored: "SELECT WEIGHT_STRING('a',+1,2,0)", plus: true},
+		{name: "unsigned control", sql: "SELECT WEIGHT_STRING('a', 1, 2, 0)", restored: "SELECT WEIGHT_STRING('a',1,2,0)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stmt := mustParseOne(t, tc.sql)
+			call := stmt.(*dialectast.SelectStmt).Fields.Items[0].Expr.(*dialectast.WeightStringExpr)
+			if len(call.Params) != 3 {
+				t.Fatalf("WeightString params=%d, want 3", len(call.Params))
+			}
+			if tc.plus {
+				unary, ok := call.Params[0].(*dialectast.UnaryOperationExpr)
+				if !ok || unary.Op != pkast.Operator(opcode.Plus) {
+					t.Fatalf("explicit plus parameter=%#v", call.Params[0])
+				}
+				start := strings.Index(tc.sql, "+1")
+				span := unary.Span()
+				if raw, err := span.Slice(tc.sql); err != nil || raw != "+1" || int(span.Start) != start || int(span.End) != start+len("+1") {
+					t.Fatalf("explicit plus span=%v raw=%q want=[%d,%d) %q error=%v", span, raw, start, start+2, "+1", err)
+				}
+				if raw, err := unary.Expr.Span().Slice(tc.sql); err != nil || raw != "1" {
+					t.Fatalf("plus operand span=%q want 1, error=%v", raw, err)
+				}
+			} else {
+				if _, ok := call.Params[0].(*dialectast.UnaryOperationExpr); ok {
+					t.Fatalf("unsigned parameter unexpectedly has unary wrapper: %#v", call.Params[0])
+				}
+				if raw, err := call.Params[0].Span().Slice(tc.sql); err != nil || raw != "1" {
+					t.Fatalf("unsigned parameter span=%q want 1, error=%v", raw, err)
+				}
+			}
+			if got := restoreStmt(t, stmt); got != tc.restored {
+				t.Fatalf("Restore=%q want=%q", got, tc.restored)
 			}
 		})
 	}
@@ -1640,8 +1841,11 @@ func TestStringFunctionAndWeightStringConstruction(t *testing.T) {
 			t.Fatalf("signed WEIGHT_STRING parameter = %#v", paramWeight.Params[0])
 		}
 		plusSpan, plusSpanErr := plus.Expr.Span().Slice(weightSQL)
-		if plus.Op != pkast.Operator(opcode.Plus) || plusSpanErr != nil || plusSpan != "1" || plus.Span().Valid() || len(paramWeight.Params) != 3 {
-			t.Fatalf("signed WEIGHT_STRING parameter = %#v, inner span %q (%v), wrapper span %v", paramWeight.Params[0], plusSpan, plusSpanErr, plus.Span())
+		if plus.Op != pkast.Operator(opcode.Plus) || plusSpanErr != nil || plusSpan != "1" || len(paramWeight.Params) != 3 {
+			t.Fatalf("signed WEIGHT_STRING parameter = %#v, inner span %q (%v)", paramWeight.Params[0], plusSpan, plusSpanErr)
+		}
+		if got, err := plus.Span().Slice(weightSQL); err != nil || got != "+1" {
+			t.Fatalf("signed WEIGHT_STRING wrapper span = %q (error %v), want %q", got, err, "+1")
 		}
 		for i, want := range []string{"2.5", "0"} {
 			got, err := paramWeight.Params[i+1].Span().Slice(weightSQL)
@@ -1756,8 +1960,11 @@ func TestOtherKeywordAndGenericFunctionConstruction(t *testing.T) {
 		}
 		root := stmt.(*dialectast.SelectStmt).Fields.Items[0].Expr
 		mod, ok := root.(*dialectast.BinaryOperationExpr)
-		if !ok || mod.Op != pkast.Operator(opcode.Mod) || root.Span().Valid() {
-			t.Fatalf("MOD expression = %#v, want modulo binary node with legacy invalid root span", root)
+		if !ok || mod.Op != pkast.Operator(opcode.Mod) {
+			t.Fatalf("MOD expression = %#v, want modulo binary node", root)
+		}
+		if raw, err := root.Span().Slice(sql); err != nil || raw != "MOD(5,3)" {
+			t.Fatalf("MOD root span=%q want MOD(5,3), error=%v", raw, err)
 		}
 		for i, want := range []string{"5", "3"} {
 			var expr dialectast.ExprNode

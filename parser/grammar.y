@@ -2721,8 +2721,8 @@ SubSelect:
 	| '(' SubSelect ')'
 		{
 		expr := $2.(*ast.SubqueryExpr)
-		expr.SetSpan(yyVAL.span)
-		$$ = expr
+		inner := parenthesizedQuery(expr, expr.Span())
+		$$ = buildSubquery(inner, yyVAL.span)
 		}
 	| '(' SubSelect ParenQueryTail ')'
 		{
@@ -3177,9 +3177,7 @@ WithSelectStmt:
 		}
 	| WithClause ParenthesizedQueryStmt
 		{
-		stmt := withClauseSelect($1.(*ast.WithClause), $2.(ast.QueryNode)).(ast.StmtNode)
-		stmt.SetSpan(yyVAL.span)
-		$$ = stmt
+		$$ = withClauseParenthesizedSelect($1.(*ast.WithClause), $2.(ast.QueryNode), yyVAL.span)
 		}
 	;
 
@@ -3247,11 +3245,14 @@ ParenQueryTail:
 ParenthesizedQueryStmt:
 	SubSelect %prec '('
 		{
-		$$ = $1.(*ast.SubqueryExpr).Query.(ast.StmtNode)
+		$$ = parenthesizedQuery($1.(*ast.SubqueryExpr), yyVAL.span)
 		}
 	| SubSelect ParenQueryTail %prec '('
 		{
-		queryTail := parenQueryTail($1.(*ast.SubqueryExpr).Query, $2)
+		sub := $1.(*ast.SubqueryExpr)
+		inner := parenthesizedQuery(sub, sub.Span())
+		queryTail := parenQueryTail(inner, $2)
+		queryTail.Parenthesized = false
 		queryTail.SetSpan(yyVAL.span)
 		$$ = queryTail
 		}
@@ -3259,11 +3260,11 @@ ParenthesizedQueryStmt:
 
 ProcedureAnalyseStmt:
 	SelectStmt ProcedureAnalyseClause OptSelectLock
-		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, &$$) { return 1 } }
+		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, yyVAL.span, &$$) { return 1 } }
 	| SetOpStmt ProcedureAnalyseClause OptSelectLock
-		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, &$$) { return 1 } }
+		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, yyVAL.span, &$$) { return 1 } }
 	| ParenthesizedQueryStmt ProcedureAnalyseClause OptSelectLock
-		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, &$$) { return 1 } }
+		{ if !attachProcedureAnalyseStatement(yylex, $1, $2, $3, yyVAL.span, &$$) { return 1 } }
 	;
 
 // DML (INSERT/UPDATE/DELETE)
@@ -3779,16 +3780,17 @@ DefaultValueExpr:
 
 		expr := &ast.ParenthesesExpr{}
 		expr.Expr = $2
+		expr.SetSpan(yyVAL.span)
 		$$ = expr
 		}
 	| SubSelect
 	| castKeyword '(' Expr asKeyword CastType ')'
 		{
-		$$ = &ast.FuncCastExpr{Expr: $3, Type: syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span), FunctionType: ast.CastFunction}
+		$$ = buildFuncCastExpr($3, syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span), ast.CastFunction, yyVAL.span)
 		}
 	| castFunction '(' Expr asKeyword CastType ')'
 		{
-		$$ = &ast.FuncCastExpr{Expr: $3, Type: syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span), FunctionType: ast.CastFunction}
+		$$ = buildFuncCastExpr($3, syntaxTypeNode(yylex, $5.(*ast.TypeName), yyS[yypt-1].span), ast.CastFunction, yyVAL.span)
 		}
 	;
 
@@ -4281,7 +4283,7 @@ SimpleExpr:
 	| intervalKeyword Expr TimeUnit '+' Expr %prec intervalKeyword
 		{
 		$$ = buildDateIntervalExpr(functionName(yylex, "DATE_ADD", loc.InvalidSpan()),
-		[]ast.ExprNode{$5, $2}, syntaxIdent(yylex, $3, yyS[yypt-3].span), true, yyVAL.span)
+		[]ast.ExprNode{$5, $2}, syntaxIdent(yylex, $3, yyS[yypt-2].span), true, yyVAL.span)
 		}
 	| cubeKeyword '(' OptExprList ')'
 		{
@@ -4569,7 +4571,7 @@ FunctionCallKeyword:
 		}
 	| modKeyword '(' BitExpr ',' BitExpr ')'
 		{
-		$$ = &ast.BinaryOperationExpr{BaseBinaryExpr: pkast.BaseBinaryExpr{Op: pkast.Operator(opcode.Mod), Left: $3, Right: $5}}
+		$$ = buildBinaryExpr(opcode.Mod, $3, $5, yyVAL.span)
 		}
 	| passwordKeyword '(' OptExprList ')'
 		{
@@ -4763,7 +4765,7 @@ WeightStringParam:
 		{ if !buildWeightStringHexParameter(yylex, yyS[yypt].span, yyDollar[1].text, &$$) { return 1 } }
 	| '+' NumLiteral
 		{
-		$$ = &ast.UnaryOperationExpr{BaseUnaryExpr: pkast.BaseUnaryExpr{Op: pkast.Operator(opcode.Plus), Expr: $2.(ast.ExprNode)}}
+		$$ = buildUnaryExpr(opcode.Plus, $2.(ast.ExprNode), yyVAL.span)
 		}
 	;
 
@@ -7940,7 +7942,7 @@ SpLocalName:
 		}
 	| Identifier '.' Identifier
 		{
-		target := &ast.VariableTarget{Name: syntaxName(syntaxIdent(yylex, $1, loc.Span{Start: yyVAL.span.Start, End: yyS[yypt].span.Start - 1}), syntaxIdent(yylex, $3, yyS[yypt].span)), Kind: ast.VariableTargetRowField}
+		target := &ast.VariableTarget{Name: syntaxName(syntaxIdent(yylex, $1, yyS[yypt-2].span), syntaxIdent(yylex, $3, yyS[yypt].span)), Kind: ast.VariableTargetRowField}
 target.SetSpan(yyVAL.span)
 $$ = target
 		}
@@ -9095,56 +9097,56 @@ $$.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword ExplainTarget
 		{
-		explain := $2.(*ast.ExplainStmt); explain.Format = "row"
+		explain := $2.(*ast.ExplainStmt)
 $$ = explain
 explain.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword extendedKeyword ExplainableStmt
 		{
-		$$ = &ast.ExplainStmt{Stmt: $3, Format: "row", Extended: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+		$$ = &ast.ExplainStmt{Stmt: $3, Extended: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 $$.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword partitionsKeyword ExplainableStmt
 		{
-		$$ = &ast.ExplainStmt{Stmt: $3, Format: "row", Partitions: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+		$$ = &ast.ExplainStmt{Stmt: $3, Partitions: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 $$.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword forKeyword connectionKeyword NUM
 		{
-		$$ = &ast.ExplainForStmt{Format: "row", ConnectionID: getUint64FromNUM($4)}
+		$$ = &ast.ExplainForStmt{ConnectionID: getUint64FromNUM($4)}
 $$.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword formatKeyword equalToken ExplainFormat forKeyword connectionKeyword NUM
 		{
-		$$ = &ast.ExplainForStmt{Format: $4, ConnectionID: getUint64FromNUM($7)}
+		$$ = &ast.ExplainForStmt{Format: $4, FormatExplicit: true, ConnectionID: getUint64FromNUM($7)}
 $$.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword formatKeyword equalToken ExplainFormat ExplainTarget
 		{
-		explain := $5.(*ast.ExplainStmt); explain.Format = $4
+		explain := $5.(*ast.ExplainStmt); explain.Format = $4; explain.FormatExplicit = true
 $$ = explain
 explain.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword analyzeKeyword ExplainTargetNoInto
 		{
-		explain := $3.(*ast.ExplainStmt); explain.Format = "row"; explain.Analyze = true
+		explain := $3.(*ast.ExplainStmt); explain.Analyze = true
 $$ = explain
 explain.SetSpan(yyVAL.span)
 		}
 	| ExplainKeyword analyzeKeyword formatKeyword equalToken ExplainFormat ExplainTargetNoInto
 		{
-		explain := $6.(*ast.ExplainStmt); explain.Format = $5; explain.Analyze = true
+		explain := $6.(*ast.ExplainStmt); explain.Format = $5; explain.FormatExplicit = true; explain.Analyze = true
 $$ = explain
 explain.SetSpan(yyVAL.span)
 		}
 	| analyzeKeyword ExplainableStmt
 		{
-		$$ = &ast.ExplainStmt{Stmt: $2, Format: "row", Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+		$$ = &ast.ExplainStmt{Stmt: $2, Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 $$.SetSpan(yyVAL.span)
 		}
 	| analyzeKeyword formatKeyword equalToken ExplainFormat ExplainableStmt
 		{
-		$$ = &ast.ExplainStmt{Stmt: $5, Format: $4, Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+		$$ = &ast.ExplainStmt{Stmt: $5, Format: $4, FormatExplicit: true, Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 $$.SetSpan(yyVAL.span)
 		}
 	;

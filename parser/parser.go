@@ -374,7 +374,7 @@ func (v *queryBoundaryValidator) Enter(n ast.Node) (ast.Node, bool) {
 			return n, true
 		}
 	case *ast.QueryTailStmt:
-		if inner, ok := x.Query.(*ast.QueryTailStmt); ok && inner.Into != nil &&
+		if queryHasTrailingInto(x.Query) &&
 			(x.Into != nil || x.Tail.OrderBy != nil || x.Tail.Limit != nil ||
 				x.LockTp != ast.SelectLockNone || x.ProcedureAnalyse != nil) {
 			v.err = fmt.Errorf("a query tail cannot follow a parenthesized INTO clause")
@@ -495,6 +495,30 @@ func attachProcedureAnalyse(stmt ast.StmtNode, clause *ast.ProcedureAnalyseClaus
 			return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
 		}
 		if trailing := trailingSetOprSelect(x); trailing != nil {
+			if trailing.Into != nil {
+				return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
+			}
+			if trailing.LockTp != ast.SelectLockNone {
+				return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
+			}
+		}
+		x.ProcedureAnalyse = clause
+		applyLock(&x.LockTp, &x.LockedTables, &x.LockWaitPolicy)
+		return nil
+	case *ast.QueryTailStmt:
+		if x.ProcedureAnalyse != nil {
+			return fmt.Errorf("duplicate PROCEDURE ANALYSE clause")
+		}
+		if x.Tail.OrderBy != nil || x.Tail.Limit != nil {
+			return fmt.Errorf("PROCEDURE ANALYSE requires a SELECT query")
+		}
+		if x.Into != nil || queryHasTrailingInto(x.Query) {
+			return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
+		}
+		if x.LockTp != ast.SelectLockNone {
+			return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
+		}
+		if trailing := trailingQuerySelect(x.Query); trailing != nil {
 			if trailing.Into != nil {
 				return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
 			}

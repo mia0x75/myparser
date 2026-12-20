@@ -28,7 +28,7 @@ func TestQueryMiscAndCTERoundTrip(t *testing.T) {
 		{"select _latin2'a', _koi8r 0xff, _binary x'41'", "SELECT _LATIN2'a',_KOI8R x'ff',_BINARY x'41'"},
 		{"update t set a=default", "UPDATE `t` SET `a`=DEFAULT"},
 		{"insert into t set a=default, b=1", "INSERT INTO `t` SET `a`=DEFAULT,`b`=1"},
-		{"explain with c as (select 1) select * from c", "EXPLAIN FORMAT = 'row' WITH `c` AS (SELECT 1) SELECT * FROM `c`"},
+		{"explain with c as (select 1) select * from c", "EXPLAIN WITH `c` AS (SELECT 1) SELECT * FROM `c`"},
 		{"with c as (with d as (select 1) select * from d) select * from c", "WITH `c` AS (WITH `d` AS (SELECT 1) SELECT * FROM `d`) SELECT * FROM `c`"},
 		{"select (with c as (select 1 as a) select a from c)", "SELECT (WITH `c` AS (SELECT 1 AS `a`) SELECT `a` FROM `c`)"},
 		{"insert into t(a) with c as (select 1 as a) select a from c", "INSERT INTO `t` (`a`) WITH `c` AS (SELECT 1 AS `a`) SELECT `a` FROM `c`"},
@@ -135,9 +135,9 @@ func TestQueryExpressionTypeRoundTrip(t *testing.T) {
 		{"select 'a' collate utf8mb4_uca1400_ai_ci", "SELECT 'a' COLLATE utf8mb4_uca1400_ai_ci"},
 		{"select within from t", "SELECT `within` FROM `t`"},
 		{"(select a, b as c from t1) order by c+1", "(SELECT `a`,`b` AS `c` FROM `t1`) ORDER BY `c`+1"},
-		{"((select 1))", "SELECT 1"},
-		{"(((select 1))) order by 1 limit 1", "(SELECT 1) ORDER BY 1 LIMIT 1"},
-		{"select ((select 1))", "SELECT (SELECT 1)"},
+		{"((select 1))", "((SELECT 1))"},
+		{"(((select 1))) order by 1 limit 1", "(((SELECT 1))) ORDER BY 1 LIMIT 1"},
+		{"select ((select 1))", "SELECT ((SELECT 1))"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.src, func(t *testing.T) {
@@ -460,7 +460,11 @@ func TestQueryLikeAndWindowExpressionASTAndVisitors(t *testing.T) {
 
 func TestQueryParenthesizedQueryVisitorsAndAST(t *testing.T) {
 	outer := mustParseOne(t, "(select 1 order by 1 limit 3) order by 1 limit 2").(*ast.QueryTailStmt)
-	inner := outer.Query.(*ast.SelectStmt)
+	innerWrapper, ok := outer.Query.(*ast.QueryTailStmt)
+	if !ok || !innerWrapper.Parenthesized {
+		t.Fatalf("inner query wrapper = %#v", outer.Query)
+	}
+	inner := innerWrapper.Query.(*ast.SelectStmt)
 	if outer.Tail.OrderBy == nil || outer.Tail.Limit == nil || inner.OrderBy == nil || inner.Limit == nil {
 		t.Fatal("inner or outer ORDER BY/LIMIT lost")
 	}
@@ -470,7 +474,7 @@ func TestQueryParenthesizedQueryVisitorsAndAST(t *testing.T) {
 		t.Fatal("outer LIMIT replaced the inner LIMIT")
 	}
 	orders, limits := 0, 0
-	_, ok := outer.Accept(syntaxVisitor{enter: func(n ast.Node) (ast.Node, bool) {
+	_, ok = outer.Accept(syntaxVisitor{enter: func(n ast.Node) (ast.Node, bool) {
 		switch n.(type) {
 		case *ast.OrderByClause:
 			orders++
@@ -493,7 +497,8 @@ func TestQueryParenthesizedQueryVisitorsAndAST(t *testing.T) {
 	}
 
 	cte := mustParseOne(t, "with c as (select 1) (select * from c) order by 1").(*ast.QueryTailStmt)
-	if cte.With == nil || cte.Tail.OrderBy == nil {
+	cteTail, ok := cte.Query.(*ast.QueryTailStmt)
+	if cte.With == nil || !ok || cteTail.Tail.OrderBy == nil {
 		t.Fatalf("WITH/ORDER BY shape: %#v", cte)
 	}
 	if _, ok := cte.Accept(syntaxVisitor{}); !ok {

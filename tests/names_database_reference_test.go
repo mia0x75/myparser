@@ -206,7 +206,7 @@ func TestExplainSchemaReference(t *testing.T) {
 		wantRestored string
 	}{
 		{"normal", "explain for schema db9 select 1", "db9", "db9", lex.QuoteUnquoted,
-			"EXPLAIN FORMAT = 'row' FOR SCHEMA `db9` SELECT 1"},
+			"EXPLAIN FOR SCHEMA `db9` SELECT 1"},
 		{"format json into", "explain format=json into @v for schema `sc``9` select 1", "sc`9", "`sc``9`", lex.QuoteBacktick,
 			"EXPLAIN FORMAT = 'json' INTO @`v` FOR SCHEMA `sc``9` SELECT 1"},
 		{"analyze", "explain analyze for schema dby select 1", "dby", "dby", lex.QuoteUnquoted,

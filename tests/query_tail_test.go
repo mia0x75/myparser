@@ -66,7 +66,7 @@ func TestQueryTailPreservation(t *testing.T) {
 		{"(SELECT 1) ORDER BY 1 LIMIT 2 FOR UPDATE INTO @a", "(SELECT 1) ORDER BY 1 LIMIT 2 FOR UPDATE INTO @`a`"},
 		{"(SELECT 1) ORDER BY 1 LIMIT 2 INTO @a FOR UPDATE", "(SELECT 1) ORDER BY 1 LIMIT 2 FOR UPDATE INTO @`a`"},
 		{"(SELECT 1) UNION (SELECT 2) ORDER BY 1 LIMIT 1 FOR UPDATE INTO @a", "(SELECT 1) UNION (SELECT 2) ORDER BY 1 LIMIT 1 FOR UPDATE INTO @`a`"},
-		{"((SELECT 1) INTO @a)", "(SELECT 1) INTO @`a`"},
+		{"((SELECT 1) INTO @a)", "((SELECT 1) INTO @`a`)"},
 		{"(SELECT 1 INTO @a) LIMIT 1", "(SELECT 1 INTO @`a`) LIMIT 1"},
 	}
 	for _, tc := range cases {
@@ -178,7 +178,8 @@ func TestParenthesizedTailPartsAndReuse(t *testing.T) {
 				t.Fatal(err)
 			}
 			tail := node.(*ast.QueryTailStmt)
-			if !tail.Parenthesized || (tail.Tail.OrderBy != nil) != tc.order || (tail.Tail.Limit != nil) != tc.limit || tail.Into == nil {
+			inner, ok := tail.Query.(*ast.QueryTailStmt)
+			if tail.Parenthesized || !ok || !inner.Parenthesized || (tail.Tail.OrderBy != nil) != tc.order || (tail.Tail.Limit != nil) != tc.limit || tail.Into == nil {
 				t.Fatalf("tail=%#v", tail)
 			}
 			if tail.LockTp != ast.SelectLockForUpdate || tail.LockWaitPolicy != ast.SelectLockWaitNoWait || len(tail.LockedTables) != 1 {

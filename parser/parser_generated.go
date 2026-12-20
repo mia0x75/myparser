@@ -13153,8 +13153,8 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
 			expr := yyDollar[2].expr.(*ast.SubqueryExpr)
-			expr.SetSpan(yyVAL.span)
-			yyVAL.expr = expr
+			inner := parenthesizedQuery(expr, expr.Span())
+			yyVAL.expr = buildSubquery(inner, yyVAL.span)
 		}
 	case 285:
 		yyDollar = yyS[yypt-4 : yypt+1]
@@ -13576,9 +13576,7 @@ yydefault:
 	case 368:
 		yyDollar = yyS[yypt-2 : yypt+1]
 		{
-			stmt := withClauseSelect(yyDollar[1].node.(*ast.WithClause), yyDollar[2].stmt.(ast.QueryNode)).(ast.StmtNode)
-			stmt.SetSpan(yyVAL.span)
-			yyVAL.stmt = stmt
+			yyVAL.stmt = withClauseParenthesizedSelect(yyDollar[1].node.(*ast.WithClause), yyDollar[2].stmt.(ast.QueryNode), yyVAL.span)
 		}
 	case 369:
 		yyDollar = yyS[yypt-0 : yypt+1]
@@ -13640,33 +13638,36 @@ yydefault:
 	case 381:
 		yyDollar = yyS[yypt-1 : yypt+1]
 		{
-			yyVAL.stmt = yyDollar[1].expr.(*ast.SubqueryExpr).Query.(ast.StmtNode)
+			yyVAL.stmt = parenthesizedQuery(yyDollar[1].expr.(*ast.SubqueryExpr), yyVAL.span)
 		}
 	case 382:
 		yyDollar = yyS[yypt-2 : yypt+1]
 		{
-			queryTail := parenQueryTail(yyDollar[1].expr.(*ast.SubqueryExpr).Query, yyDollar[2].queryTailParts)
+			sub := yyDollar[1].expr.(*ast.SubqueryExpr)
+			inner := parenthesizedQuery(sub, sub.Span())
+			queryTail := parenQueryTail(inner, yyDollar[2].queryTailParts)
+			queryTail.Parenthesized = false
 			queryTail.SetSpan(yyVAL.span)
 			yyVAL.stmt = queryTail
 		}
 	case 383:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
-			if !attachProcedureAnalyseStatement(yylex, yyDollar[1].stmt, yyDollar[2].node, yyDollar[3].value, &yyVAL.stmt) {
+			if !attachProcedureAnalyseStatement(yylex, yyDollar[1].stmt, yyDollar[2].node, yyDollar[3].value, yyVAL.span, &yyVAL.stmt) {
 				return 1
 			}
 		}
 	case 384:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
-			if !attachProcedureAnalyseStatement(yylex, yyDollar[1].stmt, yyDollar[2].node, yyDollar[3].value, &yyVAL.stmt) {
+			if !attachProcedureAnalyseStatement(yylex, yyDollar[1].stmt, yyDollar[2].node, yyDollar[3].value, yyVAL.span, &yyVAL.stmt) {
 				return 1
 			}
 		}
 	case 385:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
-			if !attachProcedureAnalyseStatement(yylex, yyDollar[1].stmt, yyDollar[2].node, yyDollar[3].value, &yyVAL.stmt) {
+			if !attachProcedureAnalyseStatement(yylex, yyDollar[1].stmt, yyDollar[2].node, yyDollar[3].value, yyVAL.span, &yyVAL.stmt) {
 				return 1
 			}
 		}
@@ -14120,17 +14121,18 @@ yydefault:
 
 			expr := &ast.ParenthesesExpr{}
 			expr.Expr = yyDollar[2].expr
+			expr.SetSpan(yyVAL.span)
 			yyVAL.expr = expr
 		}
 	case 479:
 		yyDollar = yyS[yypt-6 : yypt+1]
 		{
-			yyVAL.expr = &ast.FuncCastExpr{Expr: yyDollar[3].expr, Type: syntaxTypeNode(yylex, yyDollar[5].node.(*ast.TypeName), yyS[yypt-1].span), FunctionType: ast.CastFunction}
+			yyVAL.expr = buildFuncCastExpr(yyDollar[3].expr, syntaxTypeNode(yylex, yyDollar[5].node.(*ast.TypeName), yyS[yypt-1].span), ast.CastFunction, yyVAL.span)
 		}
 	case 480:
 		yyDollar = yyS[yypt-6 : yypt+1]
 		{
-			yyVAL.expr = &ast.FuncCastExpr{Expr: yyDollar[3].expr, Type: syntaxTypeNode(yylex, yyDollar[5].node.(*ast.TypeName), yyS[yypt-1].span), FunctionType: ast.CastFunction}
+			yyVAL.expr = buildFuncCastExpr(yyDollar[3].expr, syntaxTypeNode(yylex, yyDollar[5].node.(*ast.TypeName), yyS[yypt-1].span), ast.CastFunction, yyVAL.span)
 		}
 	case 481:
 		yyDollar = yyS[yypt-1 : yypt+1]
@@ -14582,7 +14584,7 @@ yydefault:
 		yyDollar = yyS[yypt-5 : yypt+1]
 		{
 			yyVAL.expr = buildDateIntervalExpr(functionName(yylex, "DATE_ADD", loc.InvalidSpan()),
-				[]ast.ExprNode{yyDollar[5].expr, yyDollar[2].expr}, syntaxIdent(yylex, yyDollar[3].text, yyS[yypt-3].span), true, yyVAL.span)
+				[]ast.ExprNode{yyDollar[5].expr, yyDollar[2].expr}, syntaxIdent(yylex, yyDollar[3].text, yyS[yypt-2].span), true, yyVAL.span)
 		}
 	case 589:
 		yyDollar = yyS[yypt-4 : yypt+1]
@@ -14840,7 +14842,7 @@ yydefault:
 	case 685:
 		yyDollar = yyS[yypt-6 : yypt+1]
 		{
-			yyVAL.expr = &ast.BinaryOperationExpr{BaseBinaryExpr: pkast.BaseBinaryExpr{Op: pkast.Operator(opcode.Mod), Left: yyDollar[3].expr, Right: yyDollar[5].expr}}
+			yyVAL.expr = buildBinaryExpr(opcode.Mod, yyDollar[3].expr, yyDollar[5].expr, yyVAL.span)
 		}
 	case 686:
 		yyDollar = yyS[yypt-4 : yypt+1]
@@ -15063,7 +15065,7 @@ yydefault:
 	case 729:
 		yyDollar = yyS[yypt-2 : yypt+1]
 		{
-			yyVAL.expr = &ast.UnaryOperationExpr{BaseUnaryExpr: pkast.BaseUnaryExpr{Op: pkast.Operator(opcode.Plus), Expr: yyDollar[2].node.(ast.ExprNode)}}
+			yyVAL.expr = buildUnaryExpr(opcode.Plus, yyDollar[2].node.(ast.ExprNode), yyVAL.span)
 		}
 	case 730:
 		yyDollar = yyS[yypt-1 : yypt+1]
@@ -18110,7 +18112,7 @@ yydefault:
 	case 1407:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
-			target := &ast.VariableTarget{Name: syntaxName(syntaxIdent(yylex, yyDollar[1].text, loc.Span{Start: yyVAL.span.Start, End: yyS[yypt].span.Start - 1}), syntaxIdent(yylex, yyDollar[3].text, yyS[yypt].span)), Kind: ast.VariableTargetRowField}
+			target := &ast.VariableTarget{Name: syntaxName(syntaxIdent(yylex, yyDollar[1].text, yyS[yypt-2].span), syntaxIdent(yylex, yyDollar[3].text, yyS[yypt].span)), Kind: ast.VariableTargetRowField}
 			target.SetSpan(yyVAL.span)
 			yyVAL.node = target
 		}
@@ -19206,32 +19208,31 @@ yydefault:
 		yyDollar = yyS[yypt-2 : yypt+1]
 		{
 			explain := yyDollar[2].stmt.(*ast.ExplainStmt)
-			explain.Format = "row"
 			yyVAL.stmt = explain
 			explain.SetSpan(yyVAL.span)
 		}
 	case 1612:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
-			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[3].stmt, Format: "row", Extended: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[3].stmt, Extended: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 			yyVAL.stmt.SetSpan(yyVAL.span)
 		}
 	case 1613:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
-			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[3].stmt, Format: "row", Partitions: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[3].stmt, Partitions: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 			yyVAL.stmt.SetSpan(yyVAL.span)
 		}
 	case 1614:
 		yyDollar = yyS[yypt-4 : yypt+1]
 		{
-			yyVAL.stmt = &ast.ExplainForStmt{Format: "row", ConnectionID: getUint64FromNUM(yyDollar[4].value)}
+			yyVAL.stmt = &ast.ExplainForStmt{ConnectionID: getUint64FromNUM(yyDollar[4].value)}
 			yyVAL.stmt.SetSpan(yyVAL.span)
 		}
 	case 1615:
 		yyDollar = yyS[yypt-7 : yypt+1]
 		{
-			yyVAL.stmt = &ast.ExplainForStmt{Format: yyDollar[4].text, ConnectionID: getUint64FromNUM(yyDollar[7].value)}
+			yyVAL.stmt = &ast.ExplainForStmt{Format: yyDollar[4].text, FormatExplicit: true, ConnectionID: getUint64FromNUM(yyDollar[7].value)}
 			yyVAL.stmt.SetSpan(yyVAL.span)
 		}
 	case 1616:
@@ -19239,6 +19240,7 @@ yydefault:
 		{
 			explain := yyDollar[5].stmt.(*ast.ExplainStmt)
 			explain.Format = yyDollar[4].text
+			explain.FormatExplicit = true
 			yyVAL.stmt = explain
 			explain.SetSpan(yyVAL.span)
 		}
@@ -19246,7 +19248,6 @@ yydefault:
 		yyDollar = yyS[yypt-3 : yypt+1]
 		{
 			explain := yyDollar[3].stmt.(*ast.ExplainStmt)
-			explain.Format = "row"
 			explain.Analyze = true
 			yyVAL.stmt = explain
 			explain.SetSpan(yyVAL.span)
@@ -19256,6 +19257,7 @@ yydefault:
 		{
 			explain := yyDollar[6].stmt.(*ast.ExplainStmt)
 			explain.Format = yyDollar[5].text
+			explain.FormatExplicit = true
 			explain.Analyze = true
 			yyVAL.stmt = explain
 			explain.SetSpan(yyVAL.span)
@@ -19263,13 +19265,13 @@ yydefault:
 	case 1619:
 		yyDollar = yyS[yypt-2 : yypt+1]
 		{
-			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[2].stmt, Format: "row", Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[2].stmt, Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 			yyVAL.stmt.SetSpan(yyVAL.span)
 		}
 	case 1620:
 		yyDollar = yyS[yypt-5 : yypt+1]
 		{
-			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[5].stmt, Format: yyDollar[4].text, Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
+			yyVAL.stmt = &ast.ExplainStmt{Stmt: yyDollar[5].stmt, Format: yyDollar[4].text, FormatExplicit: true, Analyze: true, AnalyzeOnly: true, Schema: lex.Ident{Span: loc.InvalidSpan()}}
 			yyVAL.stmt.SetSpan(yyVAL.span)
 		}
 	case 1621:

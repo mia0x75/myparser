@@ -4626,9 +4626,8 @@ func TestProceduralVariableConstructionAlignment(t *testing.T) {
 				}
 				left := n.Name.Parts[0]
 				start := strings.Index(sql, "`行`")
-				right := strings.Index(sql, "`列`")
-				if left.Name != "行" || left.Raw != "`行` ." || left.Quote != lex.QuoteBacktick || left.Span != (loc.Span{Start: loc.ByteOffset(start), End: loc.ByteOffset(right - 1)}) {
-					t.Fatalf("legacy row-left whitespace span = %#v", left)
+				if left.Name != "行" || left.Raw != "`行`" || left.Quote != lex.QuoteBacktick || left.Span != (loc.Span{Start: loc.ByteOffset(start), End: loc.ByteOffset(start + len("`行`"))}) {
+					t.Fatalf("row-left identifier span = %#v", left)
 				}
 				assertSourceIdent(t, sql, n.Name.Parts[1], "列", "`列`", lex.QuoteBacktick, false)
 			} else {
@@ -5448,27 +5447,29 @@ func TestTransactionConstructionAlignment(t *testing.T) {
 }
 func TestExplainConstructionAlignment(t *testing.T) {
 	for _, tc := range []struct {
-		name, sql, format, restored, described, schema string
-		analyze, only, extended, partitions, into      bool
-		connection                                     uint64
+		name, sql, format, restored, described, schema            string
+		analyze, only, extended, partitions, into, formatExplicit bool
+		connection                                                uint64
 	}{
 		{name: "describe table", sql: "EXPLAIN `库`.`表`", restored: "DESC `库`.`表`", described: "`库`.`表`"},
 		{name: "describe column", sql: "DESCRIBE `库`.`表` `列``名`", restored: "DESC `库`.`表` `列``名`", described: "`库`.`表` `列``名`"},
-		{name: "default row", sql: "EXPLAIN SELECT 1", format: "row", restored: "EXPLAIN FORMAT = 'row' SELECT 1"},
-		{name: "extended", sql: "EXPLAIN EXTENDED SELECT 1", format: "row", extended: true, restored: "EXPLAIN EXTENDED SELECT 1"},
-		{name: "partitions", sql: "EXPLAIN PARTITIONS SELECT 1", format: "row", partitions: true, restored: "EXPLAIN PARTITIONS SELECT 1"},
-		{name: "connection row", sql: "EXPLAIN FOR CONNECTION 18446744073709551615", format: "row", connection: ^uint64(0), restored: "EXPLAIN FORMAT = 'row' FOR CONNECTION 18446744073709551615"},
-		{name: "connection json", sql: "EXPLAIN FORMAT=JSON FOR CONNECTION 7", format: "json", connection: 7, restored: "EXPLAIN FORMAT = 'json' FOR CONNECTION 7"},
-		{name: "format json", sql: "EXPLAIN FORMAT=JSON SELECT 1", format: "json", restored: "EXPLAIN FORMAT = 'json' SELECT 1"},
-		{name: "format tree", sql: "EXPLAIN FORMAT=TREE SELECT 1", format: "tree", restored: "EXPLAIN FORMAT = 'tree' SELECT 1"},
-		{name: "explain analyze", sql: "EXPLAIN ANALYZE SELECT 1", format: "row", analyze: true, restored: "EXPLAIN ANALYZE SELECT 1"},
-		{name: "explain analyze json", sql: "EXPLAIN ANALYZE FORMAT=JSON SELECT 1", format: "json", analyze: true, restored: "EXPLAIN ANALYZE FORMAT = 'json' SELECT 1"},
-		{name: "standalone analyze", sql: "ANALYZE SELECT 1", format: "row", analyze: true, only: true, restored: "ANALYZE SELECT 1"},
-		{name: "standalone analyze json", sql: "ANALYZE FORMAT=JSON SELECT 1", format: "json", analyze: true, only: true, restored: "ANALYZE FORMAT = 'json' SELECT 1"},
-		{name: "into", sql: "EXPLAIN FORMAT=JSON INTO @out SELECT 1", format: "json", into: true, restored: "EXPLAIN FORMAT = 'json' INTO @`out` SELECT 1"},
-		{name: "schema", sql: "EXPLAIN FOR DATABASE `数``据` SELECT 1", format: "row", schema: "数`据", restored: "EXPLAIN FORMAT = 'row' FOR SCHEMA `数``据` SELECT 1"},
-		{name: "into schema", sql: "EXPLAIN FORMAT=JSON INTO @out FOR DATABASE `数``据` SELECT 1", format: "json", into: true, schema: "数`据", restored: "EXPLAIN FORMAT = 'json' INTO @`out` FOR SCHEMA `数``据` SELECT 1"},
-		{name: "analyze schema", sql: "EXPLAIN ANALYZE FOR DATABASE `数``据` SELECT 1", format: "row", analyze: true, schema: "数`据", restored: "EXPLAIN ANALYZE FOR SCHEMA `数``据` SELECT 1"},
+		{name: "default row", sql: "EXPLAIN SELECT 1", restored: "EXPLAIN SELECT 1"},
+		{name: "extended", sql: "EXPLAIN EXTENDED SELECT 1", extended: true, restored: "EXPLAIN EXTENDED SELECT 1"},
+		{name: "partitions", sql: "EXPLAIN PARTITIONS SELECT 1", partitions: true, restored: "EXPLAIN PARTITIONS SELECT 1"},
+		{name: "connection row", sql: "EXPLAIN FOR CONNECTION 18446744073709551615", connection: ^uint64(0), restored: "EXPLAIN FOR CONNECTION 18446744073709551615"},
+		{name: "connection json", sql: "EXPLAIN FORMAT=JSON FOR CONNECTION 7", format: "json", formatExplicit: true, connection: 7, restored: "EXPLAIN FORMAT = 'json' FOR CONNECTION 7"},
+		{name: "format json", sql: "EXPLAIN FORMAT=JSON SELECT 1", format: "json", formatExplicit: true, restored: "EXPLAIN FORMAT = 'json' SELECT 1"},
+		{name: "format traditional", sql: "EXPLAIN FORMAT=TRADITIONAL SELECT 1", format: "traditional", formatExplicit: true, restored: "EXPLAIN FORMAT = 'traditional' SELECT 1"},
+		{name: "format tree", sql: "EXPLAIN FORMAT=TREE SELECT 1", format: "tree", formatExplicit: true, restored: "EXPLAIN FORMAT = 'tree' SELECT 1"},
+		{name: "format empty", sql: "EXPLAIN FORMAT='' SELECT 1", formatExplicit: true, restored: "EXPLAIN FORMAT = '' SELECT 1"},
+		{name: "explain analyze", sql: "EXPLAIN ANALYZE SELECT 1", analyze: true, restored: "EXPLAIN ANALYZE SELECT 1"},
+		{name: "explain analyze json", sql: "EXPLAIN ANALYZE FORMAT=JSON SELECT 1", format: "json", formatExplicit: true, analyze: true, restored: "EXPLAIN ANALYZE FORMAT = 'json' SELECT 1"},
+		{name: "standalone analyze", sql: "ANALYZE SELECT 1", analyze: true, only: true, restored: "ANALYZE SELECT 1"},
+		{name: "standalone analyze json", sql: "ANALYZE FORMAT=JSON SELECT 1", format: "json", formatExplicit: true, analyze: true, only: true, restored: "ANALYZE FORMAT = 'json' SELECT 1"},
+		{name: "into", sql: "EXPLAIN FORMAT=JSON INTO @out SELECT 1", format: "json", formatExplicit: true, into: true, restored: "EXPLAIN FORMAT = 'json' INTO @`out` SELECT 1"},
+		{name: "schema", sql: "EXPLAIN FOR DATABASE `数``据` SELECT 1", schema: "数`据", restored: "EXPLAIN FOR SCHEMA `数``据` SELECT 1"},
+		{name: "into schema", sql: "EXPLAIN FORMAT=JSON INTO @out FOR DATABASE `数``据` SELECT 1", format: "json", formatExplicit: true, into: true, schema: "数`据", restored: "EXPLAIN FORMAT = 'json' INTO @`out` FOR SCHEMA `数``据` SELECT 1"},
+		{name: "analyze schema", sql: "EXPLAIN ANALYZE FOR DATABASE `数``据` SELECT 1", analyze: true, schema: "数`据", restored: "EXPLAIN ANALYZE FOR SCHEMA `数``据` SELECT 1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := parserpkg.New()
@@ -5483,12 +5484,12 @@ func TestExplainConstructionAlignment(t *testing.T) {
 			}
 			if tc.connection != 0 {
 				n, ok := stmt.(*ast.ExplainForStmt)
-				if !ok || n.Format != tc.format || n.ConnectionID != tc.connection {
+				if !ok || n.Format != tc.format || n.FormatExplicit != tc.formatExplicit || n.ConnectionID != tc.connection {
 					t.Fatalf("connection explain = %#v", stmt)
 				}
 			} else {
 				n, ok := stmt.(*ast.ExplainStmt)
-				if !ok || n.Stmt == nil || n.Format != tc.format || n.Analyze != tc.analyze || n.AnalyzeOnly != tc.only || n.Extended != tc.extended || n.Partitions != tc.partitions || (n.Into != nil) != tc.into {
+				if !ok || n.Stmt == nil || n.Format != tc.format || n.FormatExplicit != tc.formatExplicit || n.Analyze != tc.analyze || n.AnalyzeOnly != tc.only || n.Extended != tc.extended || n.Partitions != tc.partitions || (n.Into != nil) != tc.into {
 					t.Fatalf("explain fields = %#v", stmt)
 				}
 				if tc.schema == "" {

@@ -4,21 +4,39 @@ package ast
 func IsReadOnly(node Node) bool {
 	switch st := node.(type) {
 	case *SelectStmt:
-		if st.LockTp == SelectLockForUpdate {
+		return selectIsReadOnly(node, st)
+	case *QueryTailStmt:
+		query := st.Query
+		for {
+			inner, ok := query.(*QueryTailStmt)
+			if !ok {
+				break
+			}
+			query = inner.Query
+		}
+		selectStmt, ok := query.(*SelectStmt)
+		if !ok {
 			return false
 		}
-
-		checker := readOnlyChecker{
-			readOnly: true,
-		}
-
-		node.Accept(&checker)
-		return checker.readOnly
+		return selectIsReadOnly(node, selectStmt)
 	case *ExplainStmt, *DoStmt:
 		return true
 	default:
 		return false
 	}
+}
+
+func selectIsReadOnly(node Node, st *SelectStmt) bool {
+	if st.LockTp == SelectLockForUpdate {
+		return false
+	}
+
+	checker := readOnlyChecker{
+		readOnly: true,
+	}
+
+	node.Accept(&checker)
+	return checker.readOnly
 }
 
 // readOnlyChecker checks whether a query's ast is readonly, if it satisfied
@@ -56,7 +74,7 @@ func (checker *readOnlyChecker) Enter(in Node) (out Node, skipChildren bool) {
 			return in, true
 		}
 	case *QueryTailStmt:
-		if node.Into != nil {
+		if node.Into != nil || node.LockTp == SelectLockForUpdate {
 			checker.readOnly = false
 			return in, true
 		}

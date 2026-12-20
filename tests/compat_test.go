@@ -553,15 +553,15 @@ func TestColumnVisibilityAST(t *testing.T) {
 
 func TestExplainFormatAST(t *testing.T) {
 	tree := mustParseOne(t, "explain format=tree select 1").(*ast.ExplainStmt)
-	if tree.Format != "tree" {
+	if tree.Format != "tree" || !tree.FormatExplicit {
 		t.Fatalf("unexpected format: %q", tree.Format)
 	}
 	tj := mustParseOne(t, "explain format=JSON select 1").(*ast.ExplainStmt)
-	if tj.Format != "json" {
+	if tj.Format != "json" || !tj.FormatExplicit {
 		t.Fatalf("unexpected format: %q", tj.Format)
 	}
 	forConn := mustParseOne(t, "explain format=traditional for connection 7").(*ast.ExplainForStmt)
-	if forConn.Format != "traditional" || forConn.ConnectionID != 7 {
+	if forConn.Format != "traditional" || !forConn.FormatExplicit || forConn.ConnectionID != 7 {
 		t.Fatalf("unexpected explain for: %+v", forConn)
 	}
 }
