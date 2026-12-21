@@ -1,0 +1,566 @@
+package parser
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	goatomic "sync/atomic"
+	"unicode"
+
+	"github.com/mia0x75/myparser/errors"
+
+	"github.com/mia0x75/myparser/ast"
+	"github.com/mia0x75/myparser/mysql"
+)
+
+const (
+	codeErrParse                   = mysql.ErrCode(mysql.ErrParse)
+	codeErrSyntax                  = mysql.ErrCode(mysql.ErrSyntax)
+	codeErrUnknownCharacterSet     = mysql.ErrCode(mysql.ErrUnknownCharacterSet)
+	codeErrInvalidYearColumnLength = mysql.ErrCode(mysql.ErrInvalidYearColumnLength)
+	codeWrongArgument              = mysql.ErrCode(mysql.ErrWrongArguments)
+	codeWrongFieldTerminators      = mysql.ErrCode(mysql.ErrWrongFieldTerminators)
+	codeTooBigDisplayWidth         = mysql.ErrCode(mysql.ErrTooBigDisplaywidth)
+)
+
+var (
+	// ErrSyntax returns for sql syntax error.
+	ErrSyntax = mysql.ClassParser.New(codeErrSyntax, mysql.MySQLErrName[mysql.ErrSyntax])
+	// ErrParse returns for sql parse error.
+	ErrParse = mysql.ClassParser.New(codeErrParse, mysql.MySQLErrName[mysql.ErrParse])
+	// ErrUnknownCharacterSet returns for no character set found error.
+	ErrUnknownCharacterSet = mysql.ClassParser.New(codeErrUnknownCharacterSet, mysql.MySQLErrName[mysql.ErrUnknownCharacterSet])
+	// ErrInvalidYearColumnLength returns for illegal column length for year type.
+	ErrInvalidYearColumnLength = mysql.ClassParser.New(codeErrInvalidYearColumnLength, mysql.MySQLErrName[mysql.ErrInvalidYearColumnLength])
+	// ErrWrongArguments returns for illegal argument.
+	ErrWrongArguments = mysql.ClassParser.New(codeWrongArgument, mysql.MySQLErrName[mysql.ErrWrongArguments])
+	// ErrWrongFieldTerminators returns for illegal field terminators.
+	ErrWrongFieldTerminators = mysql.ClassParser.New(codeWrongFieldTerminators, mysql.MySQLErrName[mysql.ErrWrongFieldTerminators])
+	// ErrTooBigDisplayWidth returns for data display width exceed limit .
+	ErrTooBigDisplayWidth = mysql.ClassParser.New(codeTooBigDisplayWidth, mysql.MySQLErrName[mysql.ErrTooBigDisplaywidth])
+	yyParserPool          = sync.Pool{New: func() any { return new(yyParserImpl) }}
+	// SpecFieldPattern special result field pattern
+	SpecFieldPattern = regexp.MustCompile(`(\/\*(?:!|M!)([0-9]{5,6})?|\*\/)`)
+	specCodeStart    = regexp.MustCompile(`^\/\*(?:!|M!)([0-9]{5,6})?[ \t]*`)
+	specCodeEnd      = regexp.MustCompile(`[ \t]*\*\/$`)
+)
+
+func init() {
+	parserMySQLErrCodes := map[mysql.ErrCode]uint16{
+		codeErrSyntax:                  mysql.ErrSyntax,
+		codeErrParse:                   mysql.ErrParse,
+		codeErrUnknownCharacterSet:     mysql.ErrUnknownCharacterSet,
+		codeErrInvalidYearColumnLength: mysql.ErrInvalidYearColumnLength,
+		codeWrongArgument:              mysql.ErrWrongArguments,
+		codeWrongFieldTerminators:      mysql.ErrWrongFieldTerminators,
+		codeTooBigDisplayWidth:         mysql.ErrTooBigDisplaywidth,
+	}
+	mysql.ErrClassToMySQLCodes[mysql.ClassParser] = parserMySQLErrCodes
+}
+
+// TrimComment trim comment for special comment code of MySQL.
+func TrimComment(txt string) string {
+	txt = specCodeStart.ReplaceAllString(txt, "")
+	return specCodeEnd.ReplaceAllString(txt, "")
+}
+
+// Parser holds the settings used when parsing SQL.
+//
+// A Parser is safe for concurrent use: every Parse call runs on its own parse
+// state, so one Parser can be shared by many goroutines. The settings are read
+// atomically, so they may also be changed while parsing runs.
+type Parser struct {
+	// sqlMode must stay the first field: atomic 64-bit access needs the
+	// 64-bit alignment the runtime only guarantees for the first word.
+	sqlMode           int64
+	supportWindowFunc uint32
+}
+
+// sqlModeValue returns the SQL mode of the parser.
+func (parser *Parser) sqlModeValue() mysql.SQLMode {
+	return mysql.SQLMode(goatomic.LoadInt64(&parser.sqlMode))
+}
+
+// supportWindowFuncValue reports whether the parser recognizes the keywords
+// of window function.
+func (parser *Parser) supportWindowFuncValue() bool {
+	return goatomic.LoadUint32(&parser.supportWindowFunc) != 0
+}
+
+type stmtTexter interface {
+	stmtText() string
+}
+
+type selectOptionState struct {
+	options     *ast.SelectStmtOpts
+	distinct    bool
+	distinctSet bool
+	prioritySet bool
+}
+
+func newSelectOptionState() *selectOptionState {
+	return &selectOptionState{options: &ast.SelectStmtOpts{SQLCache: true}}
+}
+
+func applySelectOption(state *selectOptionState, option string) {
+	switch option {
+	case "ALL":
+		state.distinct = false
+		state.distinctSet = true
+	case "DISTINCT":
+		state.distinct = true
+		state.distinctSet = true
+	case "LOW_PRIORITY":
+		state.options.Priority = mysql.LowPriority
+		state.prioritySet = true
+	case "HIGH_PRIORITY":
+		state.options.Priority = mysql.HighPriority
+		state.prioritySet = true
+	case "DELAYED":
+		state.options.Priority = mysql.DelayedPriority
+		state.prioritySet = true
+	case "SQL_SMALL_RESULT":
+		state.options.SQLSmallResult = true
+	case "SQL_BIG_RESULT":
+		state.options.SQLBigResult = true
+	case "SQL_BUFFER_RESULT":
+		state.options.SQLBufferResult = true
+	case "SQL_CALC_FOUND_ROWS":
+		state.options.CalcFoundRows = true
+	case "STRAIGHT_JOIN":
+		state.options.StraightJoin = true
+	}
+}
+
+func mergeSelectOptionStates(left, right *selectOptionState) *selectOptionState {
+	if right.distinctSet {
+		left.distinct = right.distinct
+		left.distinctSet = true
+	}
+	if right.prioritySet {
+		left.options.Priority = right.options.Priority
+		left.prioritySet = true
+	}
+	left.options.SQLSmallResult = left.options.SQLSmallResult || right.options.SQLSmallResult
+	left.options.SQLBigResult = left.options.SQLBigResult || right.options.SQLBigResult
+	left.options.SQLBufferResult = left.options.SQLBufferResult || right.options.SQLBufferResult
+	left.options.CalcFoundRows = left.options.CalcFoundRows || right.options.CalcFoundRows
+	left.options.StraightJoin = left.options.StraightJoin || right.options.StraightJoin
+	return left
+}
+
+// New returns a Parser object.
+func New() *Parser {
+	return &Parser{}
+}
+
+// Parse parses SQL and discards warnings. Use ParseWithWarnings to retrieve them.
+func (parser *Parser) Parse(sql string) ([]ast.StmtNode, error) {
+	stmt, _, err := parser.ParseWithWarnings(sql)
+	return stmt, err
+}
+
+// ParseWithWarnings parses SQL and returns its warnings separately from errors.
+func (parser *Parser) ParseWithWarnings(sql string) (stmt []ast.StmtNode, warns []error, err error) {
+	return parser.parse(sql, DialectUnion)
+}
+
+func (parser *Parser) parse(sql string, target Dialect) (stmt []ast.StmtNode, warns []error, err error) {
+	st := parseStatePool.Get().(*parseState)
+	defer func() {
+		// Drop references to the input SQL and parsed statements so the pool
+		// does not keep them alive between calls.
+		st.result = nil
+		st.src = ""
+		st.lexer.reset("")
+		parseStatePool.Put(st)
+	}()
+
+	st.src = sql
+	st.result = nil
+	st.joinGroups = nil
+	st.paramIndex = 0
+	st.lexer.reset(sql)
+	st.lexer.sqlMode = parser.sqlModeValue()
+	st.lexer.target = target
+	st.lexer.supportWindowFunc = parser.supportWindowFuncValue()
+	st.lexer.parser = st
+	parseWithYaccParser(&st.lexer)
+	st.joinGroups = nil
+
+	warns, errs := st.lexer.Errors()
+	if len(warns) > 0 {
+		warns = append([]error(nil), warns...)
+	} else {
+		warns = nil
+	}
+	if len(errs) != 0 {
+		return nil, warns, errors.Trace(errs[0])
+	}
+	for _, stmt := range st.result {
+		if err := validateQueryBoundaries(stmt); err != nil {
+			return nil, warns, errors.Trace(err)
+		}
+	}
+	return st.result, warns, nil
+}
+
+func parseWithYaccParser(yylex yyLexer) int {
+	parser := yyParserPool.Get().(*yyParserImpl)
+	status := parser.Parse(yylex)
+	// The stack can retain AST nodes and input strings between pooled parses.
+	*parser = yyParserImpl{}
+	yyParserPool.Put(parser)
+	return status
+}
+
+func (st *parseState) lastErrorAsWarn() {
+	if len(st.lexer.errs) == 0 {
+		return
+	}
+	i := len(st.lexer.errs) - 1
+	st.lexer.warns = append(st.lexer.warns, st.lexer.errs[i])
+	st.lexer.errs[i] = nil
+	st.lexer.errs = st.lexer.errs[:i]
+}
+
+// ParseOneStmt parses a query and returns an ast.StmtNode.
+// The query must have one statement, otherwise ErrSyntax is returned.
+func (parser *Parser) ParseOneStmt(sql string) (ast.StmtNode, error) {
+	return parser.parseOneStmt(sql, DialectUnion)
+}
+
+func (parser *Parser) parseOneStmt(sql string, target Dialect) (ast.StmtNode, error) {
+	stmts, _, err := parser.parse(sql, target)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	if len(stmts) != 1 {
+		return nil, ErrSyntax
+	}
+	return stmts[0], nil
+}
+
+// SetSQLMode sets the SQL mode for parser.
+func (parser *Parser) SetSQLMode(mode mysql.SQLMode) {
+	goatomic.StoreInt64(&parser.sqlMode, int64(mode))
+}
+
+// EnableWindowFunc controls whether the parser to parse syntax related with window function.
+func (parser *Parser) EnableWindowFunc(val bool) {
+	var v uint32
+	if val {
+		v = 1
+	}
+	goatomic.StoreUint32(&parser.supportWindowFunc, v)
+}
+
+// ParseErrorWith returns "You have a syntax error near..." error message compatible with mysql.
+func ParseErrorWith(errstr string, lineno int) error {
+	if len(errstr) > mysql.ErrTextLength {
+		errstr = errstr[:mysql.ErrTextLength]
+	}
+	return fmt.Errorf("near '%-.80s' at line %d", errstr, lineno)
+}
+
+// The select statement is not at the end of the whole statement, if the last
+// field text was set from its offset to the end of the src string, update
+// the last field text.
+func (st *parseState) setLastSelectFieldText(stmt *ast.SelectStmt, lastEnd int) {
+	lastField := stmt.Fields.Items[len(stmt.Fields.Items)-1]
+	start := int(lastField.Span().Start)
+	if start+len(lastField.Text()) >= len(st.src)-1 {
+		lastField.SetText(st.src[start:lastEnd])
+	}
+}
+
+func (st *parseState) startOffset(v *yySymType) int {
+	return v.offset
+}
+
+func (st *parseState) endOffset(offset int) int {
+	for offset > 0 && unicode.IsSpace(rune(st.src[offset-1])) {
+		offset--
+	}
+	return offset
+}
+
+// yyGetParser returns the parse state bound to the lexer currently driving
+// yyParse. The generated parser (golang.org/x/tools/cmd/goyacc) hands actions
+// only the yyLexer, so grammar actions resolve the owning state through it.
+func yyGetParser(l yyLexer) *parseState {
+	return l.(*scanner).parser
+}
+
+// yyErrorf builds a scanner-located error, mirroring the yyLexer.Errorf that the
+// previous generator exposed on the lexer interface.
+func yyErrorf(l yyLexer, format string, a ...interface{}) error {
+	return l.(*scanner).Errorf(format, a...)
+}
+
+// yyAppendErr records an error on the scanner, mirroring the yyLexer.AppendError
+// that the previous generator exposed on the lexer interface.
+func yyAppendErr(l yyLexer, err error) {
+	l.(*scanner).AppendError(err)
+}
+
+// reservedRoleNames are the MySQL keywords and labels that must be quoted when
+// they are used as role names.
+var reservedRoleNames = map[string]struct{}{
+	"EVENT":       {},
+	"EXECUTE":     {},
+	"FILE":        {},
+	"NONE":        {},
+	"PROCESS":     {},
+	"PROXY":       {},
+	"RELOAD":      {},
+	"REPLICATION": {},
+	"RESOURCE":    {},
+	"RESTART":     {},
+	"SHUTDOWN":    {},
+	"SUPER":       {},
+}
+
+// isReservedRoleName reports whether an unquoted identifier spells a role name
+// that MySQL requires to be quoted.
+func isReservedRoleName(src string, offset int, name string) bool {
+	if _, ok := reservedRoleNames[strings.ToUpper(name)]; !ok {
+		return false
+	}
+	return offset < 0 || offset >= len(src) || (src[offset] != '`' && src[offset] != '"')
+}
+
+// setSelectInto stores the structured INTO clause and keeps the legacy
+// string-only variable list available for existing AST consumers.
+func setSelectInto(st *ast.SelectStmt, in interface{}) error {
+	if in == nil {
+		return nil
+	}
+	if st.Into != nil {
+		return fmt.Errorf("multiple INTO clauses in one query block")
+	}
+	x := in.(*ast.SelectIntoStatement)
+	st.Into = x
+	return nil
+}
+
+// validateQueryBoundaries enforces the INTO and set-operation boundaries that
+// both MySQL and MariaDB reject at parse time. It runs after the grammar has
+// produced the AST so that the checks can see the complete query shape.
+func validateQueryBoundaries(stmt ast.StmtNode) error {
+	v := &queryBoundaryValidator{}
+	stmt.Accept(v)
+	return v.err
+}
+
+type queryBoundaryValidator struct {
+	err error
+}
+
+func (v *queryBoundaryValidator) Enter(n ast.Node) (ast.Node, bool) {
+	if v.err != nil {
+		return n, true
+	}
+	switch x := n.(type) {
+	case *ast.FuncCastExpr:
+		if x.Type != nil && x.Type.Keyword() == "JSON" {
+			expr := x.Expr
+			for {
+				paren, ok := expr.(*ast.ParenthesesExpr)
+				if !ok {
+					break
+				}
+				expr = paren.Expr
+			}
+			// Empty JSON text is left to runtime validation.
+			if text, ok := literalStringValue(expr); ok && text != "" && !json.Valid([]byte(text)) {
+				v.err = fmt.Errorf("invalid JSON text in argument 1 to function cast_as_json")
+			}
+		}
+	case *ast.SetOprStmt:
+		v.err = validateSetOprBoundaries(x)
+		if v.err != nil {
+			return n, true
+		}
+	case *ast.QueryTailStmt:
+		if queryHasTrailingInto(x.Query) &&
+			(x.Into != nil || x.Tail.OrderBy != nil || x.Tail.Limit != nil ||
+				x.LockTp != ast.SelectLockNone || x.ProcedureAnalyse != nil) {
+			v.err = fmt.Errorf("a query tail cannot follow a parenthesized INTO clause")
+			return n, true
+		}
+	case *ast.SubqueryExpr:
+		if queryHasTrailingInto(x.Query) {
+			v.err = fmt.Errorf("INTO is not allowed inside a subquery")
+			return n, true
+		}
+	case ast.TableSourceNode:
+		if core := x.TableSourceCore(); core != nil && queryHasTrailingInto(core.Source) {
+			v.err = fmt.Errorf("INTO is not allowed in a derived table")
+			return n, true
+		}
+	case *ast.CommonTableExpression:
+		if queryHasTrailingInto(x.Query) {
+			v.err = fmt.Errorf("INTO is not allowed in a common table expression")
+			return n, true
+		}
+	}
+	return n, false
+}
+
+func (v *queryBoundaryValidator) Leave(n ast.Node) (ast.Node, bool) {
+	return n, true
+}
+
+// validateSetOprBoundaries checks a set operation's operands. A bare SELECT
+// followed by another set operator must not carry ORDER BY, LIMIT, a locking
+// clause, or INTO; those clauses belong after the last operand. A
+// parenthesized operand may carry its own ORDER BY and LIMIT. MySQL also
+// accepts SELECT ... INTO ... FROM in the final parenthesized operand, while
+// both servers reject a query-tail INTO there; BeforeFrom distinguishes them.
+func validateSetOprBoundaries(stmt *ast.SetOprStmt) error {
+	if stmt == nil {
+		return nil
+	}
+	if stmt.Left == nil || stmt.Right == nil {
+		return fmt.Errorf("set operation contains a nil operand")
+	}
+	if err := validateSetOperand(stmt.Left, false); err != nil {
+		return err
+	}
+	if err := validateSetOperand(stmt.Right, true); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateSetOperand(operand ast.QueryNode, last bool) error {
+	switch x := operand.(type) {
+	case *ast.SelectStmt:
+		if !last && (x.OrderBy != nil || x.Limit != nil || x.LockTp != ast.SelectLockNone || queryHasTrailingInto(x)) {
+			return fmt.Errorf("ORDER BY, LIMIT, locking clauses, and INTO must follow the last set operation operand")
+		}
+	case *ast.QueryTailStmt:
+		if queryHasTrailingInto(x) {
+			return fmt.Errorf("INTO is not allowed in a parenthesized set operation operand")
+		}
+	case *ast.SetOprStmt:
+		// Nested operations are validated when the visitor reaches them.
+		if x.Into != nil {
+			return fmt.Errorf("INTO cannot be followed by another query tail or set operation")
+		}
+	}
+	return nil
+}
+
+func queryHasTrailingInto(node ast.Node) bool {
+	switch x := node.(type) {
+	case *ast.SelectStmt:
+		return x.Into != nil && !x.Into.BeforeFrom
+	case *ast.SetOprStmt:
+		return x.Into != nil || queryHasTrailingInto(x.Left) || queryHasTrailingInto(x.Right)
+	case *ast.QueryTailStmt:
+		return x.Into != nil || queryHasTrailingInto(x.Query)
+	}
+	return false
+}
+
+// attachProcedureAnalyse attaches MariaDB's PROCEDURE ANALYSE query tail only
+// after a complete top-level query. Keeping this out of SelectStmt grammar is
+// important: the clause is not valid in subqueries or CREATE TABLE ... SELECT.
+func attachProcedureAnalyse(stmt ast.StmtNode, clause *ast.ProcedureAnalyseClause, lock interface{}) error {
+	applyLock := func(lockTp *ast.SelectLockType, tables *[]*ast.TableName, waitPolicy *ast.SelectLockWaitPolicy) {
+		if lock == nil {
+			return
+		}
+		info := lock.(*ast.SelectLockInfo)
+		*lockTp = info.Type
+		*tables = info.Tables
+		*waitPolicy = info.WaitPolicy
+	}
+
+	switch x := stmt.(type) {
+	case *ast.SelectStmt:
+		if x.ProcedureAnalyse != nil {
+			return fmt.Errorf("duplicate PROCEDURE ANALYSE clause")
+		}
+		if x.Into != nil {
+			return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
+		}
+		if x.LockTp != ast.SelectLockNone {
+			return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
+		}
+		x.ProcedureAnalyse = clause
+		applyLock(&x.LockTp, &x.LockedTables, &x.LockWaitPolicy)
+		return nil
+	case *ast.SetOprStmt:
+		if x.ProcedureAnalyse != nil {
+			return fmt.Errorf("duplicate PROCEDURE ANALYSE clause")
+		}
+		if x.Into != nil {
+			return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
+		}
+		if x.LockTp != ast.SelectLockNone {
+			return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
+		}
+		if trailing := trailingSetOprSelect(x); trailing != nil {
+			if trailing.Into != nil {
+				return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
+			}
+			if trailing.LockTp != ast.SelectLockNone {
+				return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
+			}
+		}
+		x.ProcedureAnalyse = clause
+		applyLock(&x.LockTp, &x.LockedTables, &x.LockWaitPolicy)
+		return nil
+	case *ast.QueryTailStmt:
+		if x.ProcedureAnalyse != nil {
+			return fmt.Errorf("duplicate PROCEDURE ANALYSE clause")
+		}
+		if x.Tail.OrderBy != nil || x.Tail.Limit != nil {
+			return fmt.Errorf("PROCEDURE ANALYSE requires a SELECT query")
+		}
+		if x.Into != nil || queryHasTrailingInto(x.Query) {
+			return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
+		}
+		if x.LockTp != ast.SelectLockNone {
+			return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
+		}
+		if trailing := trailingQuerySelect(x.Query); trailing != nil {
+			if trailing.Into != nil {
+				return fmt.Errorf("PROCEDURE ANALYSE cannot be combined with INTO")
+			}
+			if trailing.LockTp != ast.SelectLockNone {
+				return fmt.Errorf("a locking clause must follow PROCEDURE ANALYSE")
+			}
+		}
+		x.ProcedureAnalyse = clause
+		applyLock(&x.LockTp, &x.LockedTables, &x.LockWaitPolicy)
+		return nil
+	default:
+		return fmt.Errorf("PROCEDURE ANALYSE requires a SELECT query")
+	}
+}
+
+func trailingSetOprSelect(stmt *ast.SetOprStmt) *ast.SelectStmt {
+	if stmt == nil {
+		return nil
+	}
+	return trailingQuerySelect(stmt.Right)
+}
+
+func trailingQuerySelect(node ast.QueryNode) *ast.SelectStmt {
+	switch x := node.(type) {
+	case *ast.SelectStmt:
+		return x
+	case *ast.SetOprStmt:
+		return trailingQuerySelect(x.Right)
+	case *ast.QueryTailStmt:
+		return trailingQuerySelect(x.Query)
+	default:
+		return nil
+	}
+}
